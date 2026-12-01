@@ -26,17 +26,17 @@
 Validation ran on 2026-12-01 with Node.js v22.14.0 and npm 10.9.2.
 All implementation tests used synthetic responses without live ACT requests.
 
-| Command or inspection | Result |
-| --- | --- |
-| `npm test` | Passed all seven test files. This command also builds the package. |
-| `node --test --experimental-test-isolation=none --test-reporter=spec test/*.test.mjs` | Passed all 51 tests, including compilation of the four README examples. |
-| `npm run typecheck` | Passed strict TypeScript analysis. |
-| `npm run build` | Produced `dist/index.js` and `dist/index.d.ts`. |
-| `npm run spec:check` | Passed strict validation of the active change. |
-| `git diff --check` | Passed. |
-| `npm pack --dry-run --json --ignore-scripts --cache /tmp/act-client-npm-cache` | Preview contained only `README.md`, `package.json`, `dist/index.js`, and `dist/index.d.ts`. |
-| Public ESM import through `node --input-type=module` | Loaded `ACTClient`, `ACTError`, and `LAB_STATES` through the package exports. |
-| Runtime and credential inspections | No runtime imports or dependencies. The stored API token was absent from tracked files, tests, and build output. |
+| Command or inspection                                                                 | Result                                                                                                           |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `npm test`                                                                            | Passed all seven test files. This command also builds the package.                                               |
+| `node --test --experimental-test-isolation=none --test-reporter=spec test/*.test.mjs` | Passed all 51 tests, including compilation of the four README examples.                                          |
+| `npm run typecheck`                                                                   | Passed strict TypeScript analysis.                                                                               |
+| `npm run build`                                                                       | Produced `dist/index.js` and `dist/index.d.ts`.                                                                  |
+| `npm run spec:check`                                                                  | Passed strict validation of the active change.                                                                   |
+| `git diff --check`                                                                    | Passed.                                                                                                          |
+| `npm pack --dry-run --json --ignore-scripts --cache /tmp/act-client-npm-cache`        | Preview contained only `README.md`, `package.json`, `dist/index.js`, and `dist/index.d.ts`.                      |
+| Public ESM import through `node --input-type=module`                                  | Loaded `ACTClient`, `ACTError`, and `LAB_STATES` through the package exports.                                    |
+| Runtime and credential inspections                                                    | No runtime imports or dependencies. The stored API token was absent from tracked files, tests, and build output. |
 
 The package remains private.
 The local `.env` file remains ignored by Git with owner-only permissions (`600`).

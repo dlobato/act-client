@@ -22,10 +22,27 @@
     "test": "npm run build && node --test test/*.test.mjs",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "spec:check": "openspec validate --all --strict --no-interactive"
+    "spec:check": "openspec validate --all --strict --no-interactive",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "npm run lint -- --fix",
+    "format": "prettier . --write",
+    "format:check": "prettier . --check",
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm test && npm run spec:check",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,mjs,js}": "eslint --fix --max-warnings=0",
+    "*": "prettier --write --ignore-unknown"
   },
   "devDependencies": {
+    "@eslint/js": "9.39.5",
     "@fission-ai/openspec": "1.16.0",
-    "typescript": "5.9.3"
+    "eslint": "9.39.5",
+    "globals": "17.14.0",
+    "husky": "9.1.7",
+    "lint-staged": "16.2.7",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
   }
 }
