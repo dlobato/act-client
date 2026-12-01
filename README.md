@@ -374,9 +374,42 @@ Run `npx --no-install openspec list` to list the changes.
 
 ## Publish to npm
 
-Before the first release, make the GitHub repository public.
+The [publish workflow](.github/workflows/publish.yml) publishes stable GitHub releases to npm.
+It skips prereleases and requires a tag of `v<version>` that matches `package.json` and `package-lock.json`.
+It runs `npm ci`, `npm run check`, and `npm pack --dry-run` before publication.
+Draft releases and tag pushes alone do not publish a package.
+
+### Initial npm setup
+
+Make the GitHub repository public before publication with provenance, which records where the package builds.
 Make sure that your npm account can publish under the `@dlobato` scope.
-Use a version in `package.json` and `package-lock.json` that npm does not already contain.
+If the package does not exist on npm, publish its first version with the manual commands below.
+
+In the npm package settings, add a GitHub Actions trusted publisher with these values:
+
+| Field                | Value         |
+| -------------------- | ------------- |
+| Organization or user | `dlobato`     |
+| Repository           | `act-client`  |
+| Workflow filename    | `publish.yml` |
+| Environment name     | Leave empty.  |
+
+Trusted publishing uses short-lived identity tokens instead of a stored npm token.
+The workflow needs no `NPM_TOKEN` secret.
+Complete the first automated publication within two days of creating the connection, or recreate the expired connection.
+See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for the external requirements.
+
+### Automated releases
+
+Update `package.json` and `package-lock.json` to a new stable version, such as `0.1.1`.
+Commit those files and merge the change and publish workflow into `main`.
+Create and publish a GitHub release from that commit with the matching tag, such as `v0.1.1`.
+Leave the prerelease option disabled.
+Inspect the Publish to npm workflow result after publication.
+Each release needs a version that npm does not already contain.
+After publication, corrections require a new version.
+
+### Manual first publication
 
 From a clean source checkout, run:
 
@@ -398,7 +431,7 @@ npm publish --access public --registry=https://registry.npmjs.org/
 ```
 
 The package metadata also selects public access and the public registry.
-After publication, make sure that the registry reports the expected version:
+After either publication method, make sure that the registry reports the expected version:
 
 ```sh
 npm view @dlobato/act-client version --registry=https://registry.npmjs.org/
