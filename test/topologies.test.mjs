@@ -3,11 +3,19 @@ import test from "node:test";
 import { token, json, recordingClient } from "./helpers.mjs";
 
 test("topology queries preserve filters and zero device counts across pages", async () => {
-  const filters = { name: "campus & branch", created_by: "owner+team", topology_pathname: "campus.yaml", diagram_pathname: "campus.png", device_count: 0 };
+  const filters = {
+    name: "campus & branch",
+    created_by: "owner+team",
+    topology_pathname: "campus.yaml",
+    diagram_pathname: "campus.png",
+    device_count: 0,
+  };
   const first = { id: "topology-one", topology: null, topology_pathname: "campus.yaml" };
   const second = { id: "topology-two", topology: null, future_field: { value: 0 } };
   const { client, calls } = recordingClient([
-    json({ token }), json({ result: [first], pageSize: 1, total: 2 }), json({ result: [second], pageSize: 1, total: 2 }),
+    json({ token }),
+    json({ result: [first], pageSize: 1, total: 2 }),
+    json({ result: [second], pageSize: 1, total: 2 }),
   ]);
   await client.connect();
   assert.deepEqual(await client.listTopologies(filters), [first, second]);
@@ -27,7 +35,11 @@ test("global topology search omits the owner filter", async () => {
 });
 
 test("topology details preserve nested fields and filenames for lab creation", async () => {
-  const detail = { id: "topology/one", topology_pathname: "campus.yaml", topology: { veos: { password: "synthetic-device-password" }, nodes: [] } };
+  const detail = {
+    id: "topology/one",
+    topology_pathname: "campus.yaml",
+    topology: { veos: { password: "synthetic-device-password" }, nodes: [] },
+  };
   const { client, calls } = recordingClient([json({ token }), json(detail), json({ id: "operation-one" })]);
   await client.connect();
   const topology = await client.getTopology("topology/one");
@@ -42,6 +54,7 @@ test("topology IDs and numeric filters are validated", async () => {
   const { client, calls } = recordingClient([json({ token })]);
   await client.connect();
   for (const id of ["", " ", ".", "..", null]) await assert.rejects(client.getTopology(id), TypeError);
-  for (const device_count of [-1, 1.5, null, "0"]) await assert.rejects(client.listTopologies({ device_count }), TypeError);
+  for (const device_count of [-1, 1.5, null, "0"])
+    await assert.rejects(client.listTopologies({ device_count }), TypeError);
   assert.equal(calls.length, 1);
 });

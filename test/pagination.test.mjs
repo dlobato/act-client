@@ -13,8 +13,14 @@ test("pagination advances by returned page sizes and preserves every filter", as
   await client.connect();
   assert.deepEqual(await client.listLabs(filters, options), [{ id: "one" }, { id: "two" }, { id: "three" }]);
   const pages = calls.slice(1);
-  assert.deepEqual(pages.map(call => call.url.searchParams.get("offset")), ["0", "1"]);
-  assert.deepEqual(pages.map(call => call.url.searchParams.get("pageSize")), ["5", "1"]);
+  assert.deepEqual(
+    pages.map((call) => call.url.searchParams.get("offset")),
+    ["0", "1"],
+  );
+  assert.deepEqual(
+    pages.map((call) => call.url.searchParams.get("pageSize")),
+    ["5", "1"],
+  );
   for (const call of pages) {
     assert.equal(call.method, "GET");
     assert.equal(call.headers.Authorization, `Bearer ${token}`);
@@ -33,7 +39,10 @@ test("filtered total stops pagination without using resource_total", async () =>
   await client.connect();
   assert.equal((await client.listLabs({ user: "owner" }, { pageSize: 2 })).length, 3);
   assert.equal(calls.length, 3);
-  assert.deepEqual(calls.slice(1).map(call => call.url.searchParams.get("offset")), ["0", "2"]);
+  assert.deepEqual(
+    calls.slice(1).map((call) => call.url.searchParams.get("offset")),
+    ["0", "2"],
+  );
 });
 
 test("missing totals continue through short pages until an empty result", async () => {
@@ -45,7 +54,10 @@ test("missing totals continue through short pages until an empty result", async 
   ]);
   await client.connect();
   assert.deepEqual(await client.listLabs(), [{ id: "one" }, { id: "two" }]);
-  assert.deepEqual(calls.slice(1).map(call => call.url.searchParams.get("offset")), ["0", "2", "4"]);
+  assert.deepEqual(
+    calls.slice(1).map((call) => call.url.searchParams.get("offset")),
+    ["0", "2", "4"],
+  );
   assert.equal(calls[1].url.searchParams.get("pageSize"), "200");
 });
 
@@ -60,7 +72,8 @@ test("empty pages stop immediately with or without total metadata", async () => 
 
 test("the requested initial offset contributes to reaching the total", async () => {
   const { client, calls } = recordingClient([
-    json({ token }), json({ result: [{ id: "eleven" }, { id: "twelve" }], total: 12 }),
+    json({ token }),
+    json({ result: [{ id: "eleven" }, { id: "twelve" }], total: 12 }),
   ]);
   await client.connect();
   assert.equal((await client.listLabs({}, { offset: 10, pageSize: 2 })).length, 2);
@@ -70,10 +83,15 @@ test("the requested initial offset contributes to reaching the total", async () 
 
 test("malformed envelopes and pagination metadata fail without another page", async () => {
   const badPages = [
-    {}, { result: null }, { result: {} }, { result: [null] }, { result: [[]] }, { result: ["record"] },
-    ...[0, -1, 1.5, "2", null, Number.MAX_SAFE_INTEGER + 1].map(pageSize => ({ result: [], pageSize })),
-    ...[-1, 1.5, "2", null, Number.MAX_SAFE_INTEGER + 1].map(total => ({ result: [], total })),
-    ...[1, -1, "0", null].map(pageOffset => ({ result: [], pageOffset })),
+    {},
+    { result: null },
+    { result: {} },
+    { result: [null] },
+    { result: [[]] },
+    { result: ["record"] },
+    ...[0, -1, 1.5, "2", null, Number.MAX_SAFE_INTEGER + 1].map((pageSize) => ({ result: [], pageSize })),
+    ...[-1, 1.5, "2", null, Number.MAX_SAFE_INTEGER + 1].map((total) => ({ result: [], total })),
+    ...[1, -1, "0", null].map((pageOffset) => ({ result: [], pageOffset })),
     { result: [{}, {}], pageSize: 1 },
   ];
   for (const page of badPages) {
@@ -111,8 +129,12 @@ test("all pages share caller cancellation", async () => {
   const controller = new AbortController();
   const secondPage = Promise.withResolvers();
   const { client, calls } = recordingClient([
-    json({ token }), json({ result: [{ id: "one" }], pageSize: 1 }),
-    () => { secondPage.resolve(); return new Promise(() => {}); },
+    json({ token }),
+    json({ result: [{ id: "one" }], pageSize: 1 }),
+    () => {
+      secondPage.resolve();
+      return new Promise(() => {});
+    },
   ]);
   await client.connect();
   const rejected = assert.rejects(client.listLabs({}, { signal: controller.signal }), expectError("aborted"));
