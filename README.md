@@ -1,7 +1,8 @@
 # @dlobato/act-client
 
 This package provides a TypeScript client for the ACT REST API.
-The package uses native `fetch` and has no runtime dependencies.
+The client uses native `fetch`.
+The command-line interface uses Commander.
 It remains private during development.
 
 Use Node.js 22.12.0 or later.
@@ -14,6 +15,141 @@ npm run check
 
 Tests use synthetic responses and run without an ACT tenant or credentials.
 The test suite also compiles the TypeScript examples in this README.
+
+## Command-line interface
+
+From this package directory, build the CLI and read its help:
+
+```sh
+npm run build
+node dist/cli.js --help
+node dist/cli.js labs create --help
+```
+
+The package also provides the `act` executable when installed.
+The examples below use `node dist/cli.js` for local development.
+
+### Credentials and environment files
+
+In the directory where you run the CLI, create a `.env` file with these variables:
+
+```dotenv
+ACT_URL=https://act.example.test
+ACT_API_KEY=replace-with-your-api-key
+```
+
+Replace the placeholders with your tenant origin and API key.
+Restrict access to credential files because they contain plaintext secrets.
+This repository ignores `.env` and `.env.*`.
+Keep credential files out of every repository.
+
+The CLI reads an optional `.env` from its current working directory.
+To select another file, use `--env-file`:
+
+```sh
+node dist/cli.js --env-file .env.lab labs list
+```
+
+Relative paths start from the current working directory.
+An explicit file replaces `.env`, and a missing explicit file causes a failure.
+An absent default `.env` is allowed when the environment supplies both required variables.
+An unreadable selected file causes a failure.
+
+Existing environment variables take precedence over file values, independently for `ACT_URL` and `ACT_API_KEY`.
+Only unset variables use file values.
+An empty or whitespace-only environment value causes a failure rather than selecting another credential from the file.
+Native Node.js parsing supports comments and quoted values without shell execution or variable expansion.
+The CLI uses only `ACT_URL` and `ACT_API_KEY` from the file and does not add them to `process.env`.
+Set Node.js certificate variables before Node starts, as described under Server certificates.
+
+The CLI accepts no API key argument and saves no session token.
+Help works without credentials and does not read an environment file.
+The library does not load environment files.
+
+### Commands
+
+| Arguments after `node dist/cli.js`                                       | Purpose                                                                     |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `labs list [--all] [--name <name>] [--state <state>]`                    | List labs. State names include `ready`, `running`, and `deployment_failed`. |
+| `labs show <id>`                                                         | Show selected fields for an exact lab ID.                                   |
+| `labs create --name <name> --topology <filename> [--description <text>]` | Create a lab from an existing topology filename.                            |
+| `labs update <id> [--name <name>] [--description <text>]`                | Change a name or description. At least one flag is required.                |
+| `labs delete <id>`                                                       | Delete a lab.                                                               |
+| `labs deploy <id>`                                                       | Request deployment.                                                         |
+| `labs undeploy <id>`                                                     | Request removal of the deployment.                                          |
+| `labs start <id>`                                                        | Request that ACT starts a lab.                                              |
+| `labs stop <id>`                                                         | Request that ACT stops a lab.                                               |
+| `topologies list [--all] [--name <name>]`                                | Find existing topology filenames.                                           |
+| `topologies show <id>`                                                   | Show selected topology metadata.                                            |
+| `operations show <id>`                                                   | Read operation status once.                                                 |
+
+Global flags `--help`, `--env-file`, and `--json` work before or after the command.
+List commands default to the authenticated user.
+If ACT returns no user identity, a default list fails.
+Use `--all` to request a tenant-wide list explicitly.
+State names ignore case, and `ready` maps to API state zero.
+Commands with an ID use that exact ID rather than searching by name.
+ACT controls authorization for those resources.
+
+Use the `topology_pathname` from a topology list as the creation filename:
+
+```sh
+node dist/cli.js topologies list --all
+node dist/cli.js labs create --name cli-test --topology campus.yaml
+node dist/cli.js labs update lab-one --description ""
+```
+
+The empty description clears the existing description.
+Every lab mutation asks for confirmation before login.
+The prompt names the action and target, and accepts `y` or `yes` without case sensitivity.
+If terminal input or prompt output is unavailable, the action requires `--yes`.
+
+For an authorized script action, use `--yes`:
+
+```sh
+node dist/cli.js labs deploy lab-one --yes --json
+node dist/cli.js operations show operation-one --json
+```
+
+Mutation commands return the response immediately without polling or automatic retries.
+An operation receipt includes its available ID, completion flag, and status.
+Use the receipt ID for a later `operations show` command.
+A successful exit means that the API request succeeded, not that a background operation succeeded.
+Operation show reports a failed operation as data when its status request succeeds.
+
+### Output and failures
+
+List commands show tables by default, and detail commands show selected scalar fields.
+`--json` writes the same selected fields as one JSON value to standard output.
+Empty lists produce `[]`, and successful empty responses produce `null`.
+Prompts and errors use standard error.
+
+| Result           | Selected fields                                                                     |
+| ---------------- | ----------------------------------------------------------------------------------- |
+| Lab list         | `id`, `name`, `state`                                                               |
+| Topology list    | `id`, `name`, `topology_pathname`, `device_count`                                   |
+| Lab detail       | `id`, `name`, `description`, `state`, `user`, `topology_definition`                 |
+| Topology detail  | `id`, `name`, `created_by`, `topology_pathname`, `diagram_pathname`, `device_count` |
+| Operation        | `id`, `schema_type`, `status`, `is_completed`                                       |
+| Mutation receipt | The lab and operation fields that ACT returns                                       |
+
+The CLI omits missing fields, fields with unexpected types, unknown fields, and nested objects.
+It escapes terminal control characters in text output.
+Selected fields can still contain sensitive text that a user supplies.
+Review output before sharing it.
+
+The CLI attempts logout after every successful login when a command finishes or fails normally.
+If logout fails after a mutation, the receipt remains visible and the command exits with status one.
+Inspect the receipt or lab before retrying an action with an unknown outcome.
+
+| Exit status | Meaning                                                                                         |
+| ----------- | ----------------------------------------------------------------------------------------------- |
+| `0`         | The command succeeds or shows help.                                                             |
+| `1`         | An API request fails, logout fails, or the user declines an action.                             |
+| `2`         | Arguments, credentials, an environment file, or a required terminal are invalid or unavailable. |
+
+Tests use synthetic credentials and temporary environment files without contacting ACT.
+Live lab changes require separate authorization and a disposable lab.
 
 ## Connect
 

@@ -6,6 +6,9 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "act": "./dist/cli.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -37,6 +40,7 @@
   "devDependencies": {
     "@eslint/js": "9.39.5",
     "@fission-ai/openspec": "1.16.0",
+    "@types/node": "22.20.7",
     "eslint": "9.39.5",
     "globals": "17.14.0",
     "husky": "9.1.7",
@@ -44,5 +48,8 @@
     "prettier": "3.10.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0"
+  },
+  "dependencies": {
+    "commander": "15.1.0"
   }
 }
