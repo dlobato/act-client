@@ -24,6 +24,9 @@ interface Flags {
   topology?: string;
   description?: string;
   yes?: boolean;
+  file?: string;
+  timeout?: number;
+  interval?: number;
 }
 
 class CLIError extends Error {
@@ -52,11 +55,56 @@ const fieldTypes = {
   schema_type: "string",
   status: "string",
   is_completed: "boolean",
+  result_id: "string",
+  hostname: "string",
+  internal_ip: "string",
 } as const;
 type Field = keyof typeof fieldTypes;
 const labFields: Field[] = ["id", "name", "description", "state", "user", "topology_definition"];
 const topologyFields: Field[] = ["id", "name", "created_by", "topology_pathname", "diagram_pathname", "device_count"];
 const operationFields: Field[] = ["id", "schema_type", "status", "is_completed"];
+const mutations = new Set([
+  "labs create",
+  "labs update",
+  "labs delete",
+  "labs deploy",
+  "labs undeploy",
+  "labs start",
+  "labs stop",
+  "topologies create",
+  "topologies delete",
+]);
+
+function isRecord(value: unknown): value is ACTRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function devices(lab: ACTRecord | undefined): ACTRecord[] {
+  if (!isRecord(lab?.devices)) throw new CLIError("ACT did not return usable device addresses.", 1);
+  const rows: ACTRecord[] = [];
+  for (const group of Object.values(lab.devices)) {
+    if (!Array.isArray(group)) throw new CLIError("ACT did not return usable device addresses.", 1);
+    for (const device of group) {
+      if (
+        !isRecord(device) ||
+        typeof device.hostname !== "string" ||
+        !device.hostname.trim() ||
+        typeof device.internal_ip !== "string" ||
+        !device.internal_ip.trim()
+      ) {
+        throw new CLIError("ACT did not return usable device addresses.", 1);
+      }
+      rows.push({ hostname: device.hostname, internal_ip: device.internal_ip });
+    }
+  }
+  return rows;
+}
+
+function seconds(value: string): number {
+  const ms = Number(value) * 1_000;
+  if (!Number.isFinite(ms) || ms <= 0) throw new InvalidArgumentError("Use a positive finite number of seconds.");
+  return ms;
+}
 
 function terminal(value: Scalar): string {
   return String(value).replace(
@@ -209,9 +257,19 @@ export async function runCLI(args: string[], options: CLIOptions = {}): Promise<
     const action = command.name();
     const flags = command.optsWithGlobals<Flags>();
     const id = command.args[0]!;
-    const mutation = group === "labs" && action !== "list" && action !== "show";
+    const mutation = mutations.has(`${group} ${action}`);
     if (action === "update" && flags.name === undefined && flags.description === undefined) {
       throw new CLIError("An update requires --name or --description.", 2);
+    }
+    let topologyFile: ACTRecord | undefined;
+    if (group === "topologies" && action === "create") {
+      try {
+        const parsed: unknown = JSON.parse(await readFile(resolve(cwd, flags.file!), "utf8"));
+        if (!isRecord(parsed)) throw new Error();
+        topologyFile = parsed;
+      } catch {
+        throw new CLIError("The topology file must contain a readable JSON object.", 2);
+      }
     }
     const connection = await credentials(flags, cwd, env);
     let client: ACTClient;
@@ -221,8 +279,11 @@ export async function runCLI(args: string[], options: CLIOptions = {}): Promise<
       throw new CLIError("ACT_URL must be an HTTPS origin without credentials, a query, or a path.", 2);
     }
     if (mutation && !flags.yes) {
-      const target = action === "create" ? `${terminal(flags.name!)} from ${terminal(flags.topology!)}` : terminal(id);
-      await confirmAction(`${action} lab ${target}?`, input, stderr);
+      const target =
+        action === "create"
+          ? `${terminal(flags.name!)} from ${terminal(group === "labs" ? flags.topology! : flags.file!)}`
+          : terminal(id);
+      await confirmAction(`${action} ${group === "labs" ? "lab" : "topology"} ${target}?`, input, stderr);
     }
     const session = await client.connect();
     try {
@@ -246,11 +307,42 @@ export async function runCLI(args: string[], options: CLIOptions = {}): Promise<
         case "labs show":
           result = await client.getLab(id);
           break;
+        case "labs devices":
+          result = devices(await client.getLab(id));
+          break;
         case "topologies show":
           result = await client.getTopology(id);
           break;
         case "operations show":
           result = await client.getOperation(id);
+          break;
+        case "operations wait": {
+          const operation = await client.waitForOperation(id, {
+            ...(flags.timeout === undefined ? {} : { waitTimeoutMs: flags.timeout }),
+            ...(flags.interval === undefined ? {} : { pollIntervalMs: flags.interval }),
+          });
+          result = select(operation, operationFields);
+          if (isRecord(operation.result) && typeof operation.result.id === "string" && operation.result.id.trim())
+            result.result_id = operation.result.id;
+          if (
+            operation.is_completed !== true ||
+            typeof operation.status !== "string" ||
+            operation.status.toLowerCase() !== "completed"
+          ) {
+            status = 1;
+            stderr.write("ACT operation did not complete successfully.\n");
+          }
+          break;
+        }
+        case "topologies create":
+          result = await client.createTopology({
+            name: flags.name!,
+            file: topologyFile!,
+            ...(flags.description === undefined ? {} : { description: flags.description }),
+          });
+          break;
+        case "topologies delete":
+          result = await client.deleteTopology(id);
           break;
         case "labs create":
           result = await client.createLab({
@@ -284,7 +376,9 @@ export async function runCLI(args: string[], options: CLIOptions = {}): Promise<
       let fields = group === "topologies" ? topologyFields : group === "operations" ? operationFields : labFields;
       if (action === "list")
         fields = group === "labs" ? ["id", "name", "state"] : ["id", "name", "topology_pathname", "device_count"];
-      if (mutation) fields = [...labFields, ...operationFields.filter((field) => !labFields.includes(field))];
+      if (mutation) fields = [...fields, ...operationFields.filter((field) => !fields.includes(field))];
+      if (group === "operations" && action === "wait") fields = [...operationFields, "result_id"];
+      if (group === "labs" && action === "devices") fields = ["hostname", "internal_ip"];
       render(result, fields, flags.json ?? false, stdout);
     } finally {
       try {
@@ -304,6 +398,7 @@ export async function runCLI(args: string[], options: CLIOptions = {}): Promise<
     .option("--name <name>", "Filter by lab name", nonempty)
     .addOption(new Option("--state <state>", "Filter by state name, such as ready").argParser(stateValue));
   labs.command("show").description("Show selected lab fields").argument("<id>", "Exact lab ID", resourceId);
+  labs.command("devices").description("Show selected device addresses").argument("<id>", "Exact lab ID", resourceId);
   labs
     .command("create")
     .description("Create a lab from an existing topology filename")
@@ -322,7 +417,7 @@ export async function runCLI(args: string[], options: CLIOptions = {}): Promise<
       .description(`Request the ${action} action for a lab`)
       .argument("<id>", "Exact lab ID", resourceId);
   }
-  const topologies = program.command("topologies").description("Find existing topologies for lab creation");
+  const topologies = program.command("topologies").description("Find and manage topologies for lab creation");
   topologies
     .command("list")
     .description("List your topologies, or all topologies with --all")
@@ -332,14 +427,30 @@ export async function runCLI(args: string[], options: CLIOptions = {}): Promise<
     .command("show")
     .description("Show selected topology metadata")
     .argument("<id>", "Exact topology ID", resourceId);
+  topologies
+    .command("create")
+    .description("Create a topology from a JSON file")
+    .requiredOption("--name <name>", "Topology name", nonempty)
+    .requiredOption("--file <path>", "JSON topology document", nonempty)
+    .option("--description <text>", "Topology description");
+  topologies
+    .command("delete")
+    .description("Delete an exact topology")
+    .argument("<id>", "Exact topology ID", resourceId);
   const operations = program.command("operations").description("Inspect asynchronous operation status");
   operations
     .command("show")
     .description("Show operation status without waiting")
     .argument("<id>", "Exact operation ID", resourceId);
+  operations
+    .command("wait")
+    .description("Wait for successful operation completion")
+    .argument("<id>", "Exact operation ID", resourceId)
+    .option("--timeout <seconds>", "Total wait limit in seconds (default: 1800)", seconds)
+    .option("--interval <seconds>", "Polling interval in seconds (default: 10)", seconds);
   for (const group of [labs, topologies, operations]) {
     for (const command of group.commands) {
-      if (group === labs && command.name() !== "list" && command.name() !== "show")
+      if (mutations.has(`${group.name()} ${command.name()}`))
         command.option("--yes", "Authorize this action without a prompt");
       command.action(function (this: Command) {
         return execute(this);
