@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let the future ACTuator side panel list and inspect existing ACT topologies when a user creates a lab.
+Let callers list and inspect existing ACT topologies when a user creates a lab.
 
 ## ADDED Requirements
 

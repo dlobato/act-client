@@ -2,12 +2,12 @@
 
 ## Why
 
-ACTuator needs a reusable TypeScript client for a future VS Code side panel that manages ACT labs.
+A future VS Code side panel needs a reusable TypeScript client to manage ACT labs.
 The client will provide the API behavior that the interface needs.
 
 ## What Changes
 
-- Exchange an API key for a bearer token and support logout.
+- Exchange an API key for a bearer token, return available session identity and expiration, and support logout.
 - List and inspect labs for the side panel.
 - List and inspect existing topologies so users can select one when they create a lab.
 - Create labs, update their name or description, and delete them.
@@ -16,6 +16,8 @@ The client will provide the API behavior that the interface needs.
 
 The client remains independent of VS Code.
 The extension will own the interface, credential storage, confirmation prompts, and refresh scheduling.
+It will use the returned session identity to filter labs and topologies to the current user by default.
+The client will preserve explicit caller filters and allow unfiltered lists.
 Topology editing, diagram uploads, node version discovery, user administration, and API key administration remain outside this change.
 Automatic retries, automatic polling, and YAML parsing also remain outside this change.
 
@@ -40,4 +42,6 @@ No ACT tenant, credential, or deployed lab changes during implementation tests.
 
 The API reference is [actrac revision 9992604](https://github.com/Arista-ACT/actrac/tree/9992604a6e65b873e91cbedb84f9fd8298d1b092), version 2.1.0.
 The reference defines request contracts but does not define complete response schemas.
-Live compatibility remains unproven until a separate tenant test.
+Authorized exploration on 2026-12-01 exercised authentication, pagination, and sample retrieval at `https://ce.act.arista.com/`.
+The exploration changed no lab or topology resources.
+Lab mutations and failed-operation responses remain untested.
