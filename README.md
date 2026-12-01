@@ -3,31 +3,37 @@
 This package provides a TypeScript client for the ACT REST API.
 The client uses native `fetch`.
 The command-line interface uses Commander.
-It remains private during development.
+
+## Install
 
 Use Node.js 22.12.0 or later.
-From this directory, install the dependencies and run all development tasks:
+The commands below require a published version on npm.
+In your application directory, install the library from the public registry:
 
 ```sh
-npm ci
-npm run check
+npm install @dlobato/act-client --registry=https://registry.npmjs.org/
 ```
 
-Tests use synthetic responses and run without an ACT tenant or credentials.
-The test suite also compiles the TypeScript examples in this README.
+The package uses ECMAScript modules and includes TypeScript declarations.
+Use `import` from an ECMAScript module, such as a `.mjs` file.
+See [Connect](#connect) for a library example.
+
+To install the `act` command globally, run:
+
+```sh
+npm install --global @dlobato/act-client --registry=https://registry.npmjs.org/
+act --help
+act labs create --help
+```
+
+The npm package includes compiled files and needs no local build.
+Installing a public package requires no npm login.
+ACT commands require the tenant credentials described below.
 
 ## Command-line interface
 
-From this package directory, build the CLI and read its help:
-
-```sh
-npm run build
-node dist/cli.js --help
-node dist/cli.js labs create --help
-```
-
-The package also provides the `act` executable when installed.
-The examples below use `node dist/cli.js` for local development.
+The examples below use the globally installed `act` executable.
+From an application that installs the package locally, use `npx --no-install act` instead of `act`.
 
 ### Credentials and environment files
 
@@ -47,7 +53,7 @@ The CLI reads an optional `.env` from its current working directory.
 To select another file, use `--env-file`:
 
 ```sh
-node dist/cli.js --env-file .env.lab labs list
+act --env-file .env.lab labs list
 ```
 
 Relative paths start from the current working directory.
@@ -68,7 +74,7 @@ The library does not load environment files.
 
 ### Commands
 
-| Arguments after `node dist/cli.js`                                       | Purpose                                                                     |
+| Arguments after `act`                                                    | Purpose                                                                     |
 | ------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
 | `labs list [--all] [--name <name>] [--state <state>]`                    | List labs. State names include `ready`, `running`, and `deployment_failed`. |
 | `labs show <id>`                                                         | Show selected fields for an exact lab ID.                                   |
@@ -94,9 +100,9 @@ ACT controls authorization for those resources.
 Use the `topology_pathname` from a topology list as the creation filename:
 
 ```sh
-node dist/cli.js topologies list --all
-node dist/cli.js labs create --name cli-test --topology campus.yaml
-node dist/cli.js labs update lab-one --description ""
+act topologies list --all
+act labs create --name cli-test --topology campus.yaml
+act labs update lab-one --description ""
 ```
 
 The empty description clears the existing description.
@@ -107,8 +113,8 @@ If terminal input or prompt output is unavailable, the action requires `--yes`.
 For an authorized script action, use `--yes`:
 
 ```sh
-node dist/cli.js labs deploy lab-one --yes --json
-node dist/cli.js operations show operation-one --json
+act labs deploy lab-one --yes --json
+act operations show operation-one --json
 ```
 
 Mutation commands return the response immediately without polling or automatic retries.
@@ -312,6 +318,21 @@ NODE_EXTRA_CA_CERTS=/absolute/path/act-ca.pem node your-app.mjs
 
 ## Development workflow
 
+From a source checkout, install the dependencies and run the development tasks:
+
+```sh
+npm ci
+npm run check
+```
+
+To use the CLI directly from that checkout, build it first:
+
+```sh
+npm run build
+node dist/cli.js --help
+node dist/cli.js labs create --help
+```
+
 `npm ci` installs the development tools and activates the Husky pre-commit hook.
 A pre-commit hook runs commands before Git creates a commit.
 The hook uses lint-staged to run ESLint fixes and Prettier on staged files.
@@ -335,6 +356,7 @@ Run these commands from the package directory:
 
 The formatter excludes generated output, local agent files, credential files, and the dependency lockfile.
 Tests use synthetic responses and require no ACT credentials.
+The test suite also compiles the TypeScript examples in this README.
 
 GitHub Actions runs `npm ci` and `npm run check` for pull requests to `main` and every push to `main`.
 The workflow uses Node.js 22.12.0 and Node.js 24.
@@ -349,6 +371,42 @@ After implementation and validation, use `$openspec-archive-change` to update th
 
 Run `npm run spec:check` to inspect the active changes and current specifications.
 Run `npx --no-install openspec list` to list the changes.
+
+## Publish to npm
+
+Before the first release, make the GitHub repository public.
+Make sure that your npm account can publish under the `@dlobato` scope.
+Use a version in `package.json` and `package-lock.json` that npm does not already contain.
+
+From a clean source checkout, run:
+
+```sh
+npm ci
+npm run check
+npm pack --dry-run
+```
+
+The package preview must contain only `LICENSE`, `README.md`, `package.json`, and compiled files under `dist/`.
+Keep credentials, environment files, and development files out of the package.
+The `prepack` script builds the package before `npm pack` and `npm publish`.
+
+Authenticate with npm, then publish:
+
+```sh
+npm login --registry=https://registry.npmjs.org/
+npm publish --access public --registry=https://registry.npmjs.org/
+```
+
+The package metadata also selects public access and the public registry.
+After publication, make sure that the registry reports the expected version:
+
+```sh
+npm view @dlobato/act-client version --registry=https://registry.npmjs.org/
+```
+
+## License
+
+This project uses the [MIT license](LICENSE).
 
 ## ACT API reference
 
