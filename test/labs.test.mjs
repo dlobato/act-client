@@ -5,8 +5,19 @@ import { token, json, recordingClient, expectError } from "./helpers.mjs";
 
 test("lab state constants retain the actrac values, including Ready as zero", () => {
   assert.deepEqual(LAB_STATES, {
-    READY: 0, PENDING: 1, RUNNING: 2, STOPPING: 3, STOPPED: 4, DEPLOYING: 5, UNDEPLOYING: 6,
-    REBOOTING: 7, STARTING: 8, FAILED: 9, DEPLOYMENT_FAILED: 10, NODE_QUOTA_REACHED: 11, CONFIGURING: 12,
+    READY: 0,
+    PENDING: 1,
+    RUNNING: 2,
+    STOPPING: 3,
+    STOPPED: 4,
+    DEPLOYING: 5,
+    UNDEPLOYING: 6,
+    REBOOTING: 7,
+    STARTING: 8,
+    FAILED: 9,
+    DEPLOYMENT_FAILED: 10,
+    NODE_QUOTA_REACHED: 11,
+    CONFIGURING: 12,
   });
 });
 
@@ -60,7 +71,10 @@ test("lab creation sends only supported fields with a default empty description"
   const operation = { id: "operation-one", is_completed: false, status: "Pending", future_field: true };
   const { client, calls } = recordingClient([json({ token }), json(operation, 201), json(operation)]);
   await client.connect();
-  assert.deepEqual(await client.createLab({ name: "campus", topology_definition: "campus.yaml", ignored: "value" }), operation);
+  assert.deepEqual(
+    await client.createLab({ name: "campus", topology_definition: "campus.yaml", ignored: "value" }),
+    operation,
+  );
   assert.deepEqual(JSON.parse(calls[1].body), { name: "campus", description: "", topology_definition: "campus.yaml" });
   assert.equal(calls[1].method, "POST");
   assert.equal(calls[1].url.pathname, "/rest/v1/labs");
@@ -75,9 +89,10 @@ test("lab updates preserve empty descriptions and omit undefined fields", async 
   await client.updateLab("lab/one", { description: "", name: undefined });
   await client.updateLab("lab/one", { name: "renamed" });
   await client.updateLab("lab/one", { name: "renamed", description: "details" });
-  assert.deepEqual(calls.slice(1).map(call => JSON.parse(call.body)), [
-    { description: "" }, { name: "renamed" }, { name: "renamed", description: "details" },
-  ]);
+  assert.deepEqual(
+    calls.slice(1).map((call) => JSON.parse(call.body)),
+    [{ description: "" }, { name: "renamed" }, { name: "renamed", description: "details" }],
+  );
   for (const call of calls.slice(1)) {
     assert.equal(call.method, "PATCH");
     assert.equal(call.url.pathname, "/rest/v1/labs/lab%2Fone");
@@ -88,12 +103,23 @@ test("invalid creation fields and empty or invalid updates fail before mutations
   const { client, calls } = recordingClient([json({ token })]);
   await client.connect();
   for (const input of [
-    {}, { name: "one" }, { topology_definition: "one.yaml" },
-    ...["", " ", null, 12].map(name => ({ name, topology_definition: "one.yaml" })),
-    ...["", " ", null, {}].map(topology_definition => ({ name: "one", topology_definition })),
+    {},
+    { name: "one" },
+    { topology_definition: "one.yaml" },
+    ...["", " ", null, 12].map((name) => ({ name, topology_definition: "one.yaml" })),
+    ...["", " ", null, {}].map((topology_definition) => ({ name: "one", topology_definition })),
     { name: "one", topology_definition: "one.yaml", description: null },
-  ]) await assert.rejects(client.createLab(input), TypeError);
-  for (const input of [{}, { name: undefined }, { name: "" }, { name: " " }, { name: null }, { description: null }, { description: 12 }]) {
+  ])
+    await assert.rejects(client.createLab(input), TypeError);
+  for (const input of [
+    {},
+    { name: undefined },
+    { name: "" },
+    { name: " " },
+    { name: null },
+    { description: null },
+    { description: 12 },
+  ]) {
     await assert.rejects(client.updateLab("one", input), TypeError);
   }
   assert.equal(calls.length, 1);
@@ -101,8 +127,11 @@ test("invalid creation fields and empty or invalid updates fail before mutations
 
 test("delete and lifecycle actions use encoded IDs and return without polling", async () => {
   for (const [method, verb, action] of [
-    ["deleteLab", "DELETE", ""], ["deployLab", "POST", "/deploy"], ["undeployLab", "POST", "/undeploy"],
-    ["startLab", "POST", "/start"], ["stopLab", "POST", "/stop"],
+    ["deleteLab", "DELETE", ""],
+    ["deployLab", "POST", "/deploy"],
+    ["undeployLab", "POST", "/undeploy"],
+    ["startLab", "POST", "/start"],
+    ["stopLab", "POST", "/stop"],
   ]) {
     const operation = { id: "operation-one", is_completed: false, status: "Pending" };
     const { client, calls } = recordingClient([json({ token }), json(operation)]);
@@ -118,7 +147,12 @@ test("delete and lifecycle actions use encoded IDs and return without polling", 
 });
 
 test("failed mutations are sent at most once", async () => {
-  for (const failure of [json({}, 503), () => { throw new Error("offline"); }]) {
+  for (const failure of [
+    json({}, 503),
+    () => {
+      throw new Error("offline");
+    },
+  ]) {
     const { client, calls } = recordingClient([json({ token }), failure]);
     await client.connect();
     await assert.rejects(client.createLab({ name: "one", topology_definition: "one.yaml" }));
@@ -129,6 +163,9 @@ test("failed mutations are sent at most once", async () => {
 test("mutations pass cancellation through before sending", async () => {
   const { client, calls } = recordingClient([json({ token })]);
   await client.connect();
-  await assert.rejects(client.createLab({ name: "one", topology_definition: "one.yaml" }, { signal: AbortSignal.abort() }), expectError("aborted"));
+  await assert.rejects(
+    client.createLab({ name: "one", topology_definition: "one.yaml" }, { signal: AbortSignal.abort() }),
+    expectError("aborted"),
+  );
   assert.equal(calls.length, 1);
 });

@@ -5,14 +5,11 @@ The package uses native `fetch` and has no runtime dependencies.
 It remains private during development.
 
 Use Node.js 22.12.0 or later.
-From this directory, install the dependencies and build the package:
+From this directory, install the dependencies and run all development tasks:
 
 ```sh
 npm ci
-npm test
-npm run typecheck
-npm run build
-npm run spec:check
+npm run check
 ```
 
 Tests use synthetic responses and run without an ACT tenant or credentials.
@@ -28,11 +25,7 @@ It rejects HTTP, embedded credentials, query strings, fragments, and paths below
 ```ts
 import { ACTClient, type RequestOptions } from "@dlobato/act-client";
 
-export async function connectACT(
-  baseUrl: string,
-  apiKey: string,
-  options: RequestOptions = {},
-) {
+export async function connectACT(baseUrl: string, apiKey: string, options: RequestOptions = {}) {
   const client = new ACTClient({ baseUrl, apiKey, timeoutMs: 90_000 });
   const session = await client.connect(options);
   return { client, session };
@@ -50,17 +43,17 @@ Missing or unusable metadata does not invalidate a login with a usable token.
 
 ## Labs and topologies
 
-| Method | Purpose |
-| --- | --- |
-| `listLabs(filters, options)` | Collect matching labs from the requested offset. |
-| `getLab(id, options)` | Read one lab. |
-| `createLab(input, options)` | Create a lab with `name`, `topology_definition`, and optional `description`. |
-| `updateLab(id, input, options)` | Change the name or description. An empty description clears it. |
-| `deleteLab(id, options)` | Delete a lab record. |
-| `deployLab`, `undeployLab`, `startLab`, `stopLab` | Request a lifecycle action with an ID and request parameters. |
-| `listTopologies(filters, options)` | Collect matching existing topologies from the requested offset. |
-| `getTopology(id, options)` | Read one topology. |
-| `getOperation(id, options)` | Read one operation without polling. |
+| Method                                            | Purpose                                                                      |
+| ------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `listLabs(filters, options)`                      | Collect matching labs from the requested offset.                             |
+| `getLab(id, options)`                             | Read one lab.                                                                |
+| `createLab(input, options)`                       | Create a lab with `name`, `topology_definition`, and optional `description`. |
+| `updateLab(id, input, options)`                   | Change the name or description. An empty description clears it.              |
+| `deleteLab(id, options)`                          | Delete a lab record.                                                         |
+| `deployLab`, `undeployLab`, `startLab`, `stopLab` | Request a lifecycle action with an ID and request parameters.                |
+| `listTopologies(filters, options)`                | Collect matching existing topologies from the requested offset.              |
+| `getTopology(id, options)`                        | Read one topology.                                                           |
+| `getOperation(id, options)`                       | Read one operation without polling.                                          |
 
 Lab filters are `name`, `user`, `topology_definition`, and numeric `state`.
 Use the exported `LAB_STATES` constants, including `LAB_STATES.READY` with value zero.
@@ -75,11 +68,7 @@ Use the identity from `connect()` and require it before requesting either list:
 ```ts
 import { ACTClient, type ListOptions, type SessionMetadata } from "@dlobato/act-client";
 
-export async function loadMyResources(
-  client: ACTClient,
-  session: SessionMetadata,
-  options: ListOptions = {},
-) {
+export async function loadMyResources(client: ACTClient, session: SessionMetadata, options: ListOptions = {}) {
   if (!session.user_name) throw new Error("ACT did not return a user name");
   const [labs, topologies] = await Promise.all([
     client.listLabs({ user: session.user_name }, options),
@@ -162,14 +151,14 @@ Request failures raise `ACTError` with `code`, `method`, and `path`.
 An HTTP failure also includes `status`.
 The error path is relative to `/rest/v1` and excludes query parameters.
 
-| Code | Meaning |
-| --- | --- |
-| `http` | ACT returned an unsuccessful HTTP status, including 404. |
-| `network` | The HTTP transport or response body read failed. |
-| `response` | ACT returned malformed JSON or an invalid response structure. |
-| `timeout` | The request or response body exceeded its timeout. |
-| `aborted` | The caller canceled the request. |
-| `session` | The request requires a connection, or a newer session action replaced the login. |
+| Code       | Meaning                                                                          |
+| ---------- | -------------------------------------------------------------------------------- |
+| `http`     | ACT returned an unsuccessful HTTP status, including 404.                         |
+| `network`  | The HTTP transport or response body read failed.                                 |
+| `response` | ACT returned malformed JSON or an invalid response structure.                    |
+| `timeout`  | The request or response body exceeded its timeout.                               |
+| `aborted`  | The caller canceled the request.                                                 |
+| `session`  | The request requires a connection, or a newer session action replaced the login. |
 
 Generated errors exclude credentials, response bodies, and underlying error causes.
 Resource responses can contain nested passwords and other sensitive fields.
@@ -186,6 +175,35 @@ NODE_EXTRA_CA_CERTS=/absolute/path/act-ca.pem node your-app.mjs
 ```
 
 ## Development workflow
+
+`npm ci` installs the development tools and activates the Husky pre-commit hook.
+A pre-commit hook runs commands before Git creates a commit.
+The hook uses lint-staged to run ESLint fixes and Prettier on staged files.
+Staged files are the files selected for a commit.
+The hook then runs strict TypeScript analysis across `src/`.
+ESLint also detects unhandled Promises and async functions used where synchronous callbacks are required.
+
+Run these commands from the package directory:
+
+| Command                | Purpose                                                                                 |
+| ---------------------- | --------------------------------------------------------------------------------------- |
+| `npm run check`        | Run lint, format analysis, types, offline tests, build, and strict OpenSpec validation. |
+| `npm run lint`         | Analyze TypeScript, JavaScript tests, and tool configuration with ESLint.               |
+| `npm run lint:fix`     | Apply available ESLint fixes.                                                           |
+| `npm run format`       | Format supported files with Prettier.                                                   |
+| `npm run format:check` | Report formatting differences without editing files.                                    |
+| `npm run typecheck`    | Analyze source types without generating output.                                         |
+| `npm test`             | Build the package and run the offline tests.                                            |
+| `npm run build`        | Generate JavaScript and declarations in `dist/`.                                        |
+| `npm run spec:check`   | Run strict OpenSpec validation.                                                         |
+
+The formatter excludes generated output, local agent files, credential files, and the dependency lockfile.
+Tests use synthetic responses and require no ACT credentials.
+
+GitHub Actions runs `npm ci` and `npm run check` for pull requests to `main` and every push to `main`.
+The workflow uses Node.js 22.12.0 and Node.js 24.
+It needs no ACT credentials or repository secrets.
+Requiring successful results before a merge needs separate GitHub branch protection rules.
 
 OpenSpec records proposed behavior before implementation.
 In Codex, use `$openspec-propose` to prepare a change.

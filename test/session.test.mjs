@@ -5,7 +5,13 @@ import { ACTClient, ACTError } from "../dist/index.js";
 import { apiKey, token, json, recordingClient, expectError } from "./helpers.mjs";
 
 test("tenant origins receive the REST prefix exactly once", async () => {
-  for (const baseUrl of ["act.example.test", "https://act.example.test", "https://act.example.test/", "HTTPS://ACT.EXAMPLE.TEST/", "act.example.test:8443"]) {
+  for (const baseUrl of [
+    "act.example.test",
+    "https://act.example.test",
+    "https://act.example.test/",
+    "HTTPS://ACT.EXAMPLE.TEST/",
+    "act.example.test:8443",
+  ]) {
     const { client, calls } = recordingClient([json({ token })], { baseUrl });
     await client.connect();
     const expected = baseUrl.includes("8443") ? "https://act.example.test:8443" : "https://act.example.test";
@@ -15,13 +21,31 @@ test("tenant origins receive the REST prefix exactly once", async () => {
 });
 
 test("unsafe tenant URLs fail without disclosing their values", () => {
-  for (const baseUrl of ["", " ", "http://act.example.test", "https://user:password@act.example.test", "https://@act.example.test", "https://act.example.test/rest/v1", "https://act.example.test/a/..", "https://act.example.test/%2e/", "https://act.example.test?key=secret", "https://act.example.test?", "https://act.example.test#", "https://act.example.test\\other", "https://act.exa\nmple.test", "https://"]) {
-    assert.throws(() => new ACTClient({ baseUrl, apiKey }), error => {
-      assert.ok(error instanceof TypeError);
-      assert.ok(!error.message.includes("password"));
-      assert.ok(!error.message.includes("secret"));
-      return true;
-    });
+  for (const baseUrl of [
+    "",
+    " ",
+    "http://act.example.test",
+    "https://user:password@act.example.test",
+    "https://@act.example.test",
+    "https://act.example.test/rest/v1",
+    "https://act.example.test/a/..",
+    "https://act.example.test/%2e/",
+    "https://act.example.test?key=secret",
+    "https://act.example.test?",
+    "https://act.example.test#",
+    "https://act.example.test\\other",
+    "https://act.exa\nmple.test",
+    "https://",
+  ]) {
+    assert.throws(
+      () => new ACTClient({ baseUrl, apiKey }),
+      (error) => {
+        assert.ok(error instanceof TypeError);
+        assert.ok(!error.message.includes("password"));
+        assert.ok(!error.message.includes("secret"));
+        return true;
+      },
+    );
   }
 });
 
@@ -90,8 +114,10 @@ test("failed reconnect clears the previous token", async () => {
 
 test("HTTP failures identify method, path, and status without bodies or credentials", async () => {
   for (const status of [302, 401, 404, 500, 503]) {
-    const { client, calls } = recordingClient([json({ token, api_key: apiKey, nested: { password: "synthetic-password" } }, status)]);
-    await assert.rejects(client.connect(), error => {
+    const { client, calls } = recordingClient([
+      json({ token, api_key: apiKey, nested: { password: "synthetic-password" } }, status),
+    ]);
+    await assert.rejects(client.connect(), (error) => {
       assert.ok(error instanceof ACTError);
       assert.equal(error.code, "http");
       assert.equal(error.status, status);
@@ -121,8 +147,12 @@ test("all successful status codes and empty response bodies are accepted", async
 });
 
 test("transport errors do not expose their causes", async () => {
-  const { client } = recordingClient([() => { throw new Error(`${apiKey} ${token}`); }]);
-  await assert.rejects(client.connect(), error => {
+  const { client } = recordingClient([
+    () => {
+      throw new Error(`${apiKey} ${token}`);
+    },
+  ]);
+  await assert.rejects(client.connect(), (error) => {
     assert.equal(error.code, "network");
     assert.equal(error.cause, undefined);
     assert.ok(!inspect(error).includes(apiKey));
@@ -132,10 +162,20 @@ test("transport errors do not expose their causes", async () => {
 });
 
 test("logout clears the token on success, HTTP failure, or transport failure", async () => {
-  for (const logout of [json({ success: true }), json({}, 500), () => { throw new Error("offline"); }]) {
+  for (const logout of [
+    json({ success: true }),
+    json({}, 500),
+    () => {
+      throw new Error("offline");
+    },
+  ]) {
     const { client, calls } = recordingClient([json({ token }), logout]);
     await client.connect();
-    try { await client.disconnect(); } catch (error) { assert.ok(error instanceof ACTError); }
+    try {
+      await client.disconnect();
+    } catch (error) {
+      assert.ok(error instanceof ACTError);
+    }
     await assert.rejects(client.disconnect(), expectError("session"));
     assert.equal(calls.length, 2);
   }
@@ -143,7 +183,12 @@ test("logout clears the token on success, HTTP failure, or transport failure", a
 
 test("disconnect prevents an in-flight login from restoring the session", async () => {
   let finish;
-  const { client } = recordingClient([() => new Promise(resolve => { finish = resolve; })]);
+  const { client } = recordingClient([
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  ]);
   const connecting = client.connect();
   await assert.rejects(client.disconnect(), expectError("session"));
   finish(json({ token }));
