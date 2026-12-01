@@ -4,6 +4,8 @@ This package provides a TypeScript client for the ACT REST API.
 The client uses native `fetch`.
 The command-line interface uses Commander.
 
+See the [changelog](CHANGELOG.md) for release notes.
+
 ## Install
 
 Use Node.js 22.12.0 or later.
@@ -478,7 +480,7 @@ npm version patch --no-git-tag-version
 ```
 
 Commit those files and merge the change and publish workflow into `main`.
-Create and publish a GitHub release from that commit with the matching tag, such as `v0.1.2`.
+Create and publish a GitHub release from that commit with the matching tag, such as `v0.2.0`.
 Leave the prerelease option disabled.
 Inspect the Stage npm release workflow result.
 A successful run stages the package and leaves public publication pending approval.
