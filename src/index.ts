@@ -161,12 +161,16 @@ export class ACTClient {
   }
 
   listLabs(filters: LabFilters = {}, options: ListOptions = {}): Promise<ACTRecord[]> {
-    return this.#list("/labs", {
-      name: filters.name,
-      user: filters.user,
-      topology_definition: filters.topology_definition,
-      state: filters.state,
-    }, options);
+    return this.#list(
+      "/labs",
+      {
+        name: filters.name,
+        user: filters.user,
+        topology_definition: filters.topology_definition,
+        state: filters.state,
+      },
+      options,
+    );
   }
 
   async getLab(id: string, options: RequestOptions = {}): Promise<ACTRecord | undefined> {
@@ -222,13 +226,17 @@ export class ACTClient {
   }
 
   listTopologies(filters: TopologyFilters = {}, options: ListOptions = {}): Promise<ACTRecord[]> {
-    return this.#list("/topologies", {
-      name: filters.name,
-      created_by: filters.created_by,
-      topology_pathname: filters.topology_pathname,
-      diagram_pathname: filters.diagram_pathname,
-      device_count: filters.device_count,
-    }, options);
+    return this.#list(
+      "/topologies",
+      {
+        name: filters.name,
+        created_by: filters.created_by,
+        topology_pathname: filters.topology_pathname,
+        diagram_pathname: filters.diagram_pathname,
+        device_count: filters.device_count,
+      },
+      options,
+    );
   }
 
   async getTopology(id: string, options: RequestOptions = {}): Promise<ACTRecord | undefined> {
@@ -262,10 +270,15 @@ export class ACTClient {
       const page = await this.#request("GET", path, options, undefined, query);
       const size = page?.pageSize === undefined ? pageSize : page.pageSize;
       const total = page?.total;
-      if (!page || !Array.isArray(page.result) || !page.result.every(isRecord)
-        || !integerAtLeast(size, 1) || page.result.length > size
-        || (total !== undefined && !integerAtLeast(total, 0))
-        || (page.pageOffset !== undefined && page.pageOffset !== offset)) {
+      if (
+        !page ||
+        !Array.isArray(page.result) ||
+        !page.result.every(isRecord) ||
+        !integerAtLeast(size, 1) ||
+        page.result.length > size ||
+        (total !== undefined && !integerAtLeast(total, 0)) ||
+        (page.pageOffset !== undefined && page.pageOffset !== offset)
+      ) {
         throw new ACTError("response", "GET", path);
       }
       records.push(...page.result);

@@ -6,7 +6,7 @@ test("a pre-aborted signal prevents the HTTP request and hides its reason", asyn
   const controller = new AbortController();
   controller.abort(new Error(apiKey));
   const { client, calls } = recordingClient([]);
-  await assert.rejects(client.connect({ signal: controller.signal }), error => {
+  await assert.rejects(client.connect({ signal: controller.signal }), (error) => {
     assert.equal(error.code, "aborted");
     assert.ok(!String(error).includes(apiKey));
     assert.equal(error.cause, undefined);
@@ -26,7 +26,7 @@ test("caller cancellation bounds even a fetch that ignores its signal", async ()
   assert.equal(calls[0].signal.aborted, true);
 });
 
-test("the default timeout is 90 seconds and does not retry", async context => {
+test("the default timeout is 90 seconds and does not retry", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
   const { client, calls } = recordingClient([() => new Promise(() => {})]);
   const rejected = assert.rejects(client.connect(), expectError("timeout"));
@@ -38,7 +38,7 @@ test("the default timeout is 90 seconds and does not retry", async context => {
   assert.equal(calls.length, 1);
 });
 
-test("per-request timeouts override the client timeout", async context => {
+test("per-request timeouts override the client timeout", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
   const { client, calls } = recordingClient([() => new Promise(() => {})], { timeoutMs: 1_000 });
   const rejected = assert.rejects(client.connect({ timeoutMs: 10 }), expectError("timeout"));
@@ -48,7 +48,7 @@ test("per-request timeouts override the client timeout", async context => {
   await rejected;
 });
 
-test("configured timeouts apply when no override is supplied", async context => {
+test("configured timeouts apply when no override is supplied", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
   const { client } = recordingClient([() => new Promise(() => {})], { timeoutMs: 10 });
   const rejected = assert.rejects(client.connect(), expectError("timeout"));
@@ -56,7 +56,7 @@ test("configured timeouts apply when no override is supplied", async context => 
   await rejected;
 });
 
-test("large finite timeouts do not overflow Node timers", async context => {
+test("large finite timeouts do not overflow Node timers", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
   const { client, calls } = recordingClient([() => new Promise(() => {})], { timeoutMs: 2_147_483_650 });
   const rejected = assert.rejects(client.connect(), expectError("timeout"));
@@ -66,7 +66,7 @@ test("large finite timeouts do not overflow Node timers", async context => {
   await rejected;
 });
 
-test("timeouts and caller cancellation cover response body reads", async context => {
+test("timeouts and caller cancellation cover response body reads", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
   for (const code of ["timeout", "aborted"]) {
     const controller = new AbortController();
@@ -87,7 +87,7 @@ test("timeouts and caller cancellation cover response body reads", async context
   }
 });
 
-test("successful requests clear their timeout", async context => {
+test("successful requests clear their timeout", async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
   const { client, calls } = recordingClient([json({ token })], { timeoutMs: 10 });
   await client.connect();

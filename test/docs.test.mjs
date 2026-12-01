@@ -22,10 +22,13 @@ test("README TypeScript examples compile against the public package declarations
   };
   const host = ts.createCompilerHost(options);
   const getSourceFile = host.getSourceFile.bind(host);
-  host.getSourceFile = (fileName, ...args) => files.has(fileName)
-    ? ts.createSourceFile(fileName, files.get(fileName), options.target, true)
-    : getSourceFile(fileName, ...args);
+  host.getSourceFile = (fileName, ...args) =>
+    files.has(fileName)
+      ? ts.createSourceFile(fileName, files.get(fileName), options.target, true)
+      : getSourceFile(fileName, ...args);
   const program = ts.createProgram([...files.keys()], options, host);
-  const errors = ts.getPreEmitDiagnostics(program).map(error => ts.flattenDiagnosticMessageText(error.messageText, "\n"));
+  const errors = ts
+    .getPreEmitDiagnostics(program)
+    .map((error) => ts.flattenDiagnosticMessageText(error.messageText, "\n"));
   assert.deepEqual(errors, []);
 });
