@@ -430,3 +430,106 @@ test("CLI works through a symlink and library imports do not load environment fi
   assert.equal(invalid.status, 2);
   assert.doesNotMatch(invalid.stdout + invalid.stderr, /synthetic-import-secret/u);
 });
+
+test("CLI topology mutations require authorization and preserve selected receipts", async (t) => {
+  const args = ["topologies", "create", "--name", "ci", "--file", "topology.json"];
+  const files = { "topology.json": JSON.stringify({ nodes: [], password: "synthetic-document-secret" }) };
+  const created = await run(t, [...args, "--yes", "--json"], { files, responses: replies(receipt) });
+  assert.equal(created.status, 0);
+  assert.equal(created.calls[1].url.pathname, "/rest/v1/topologies");
+  assert.deepEqual(JSON.parse(created.calls[1].body), {
+    name: "ci",
+    description: "",
+    file: JSON.parse(files["topology.json"]),
+  });
+  assert.deepEqual(JSON.parse(created.out), receipt);
+  assert.doesNotMatch(created.out + created.err, /synthetic-document-secret/u);
+  for (const command of [args, ["topologies", "delete", "one"]]) {
+    const denied = await run(t, command, { files });
+    assert.equal(denied.status, 2);
+    assert.equal(denied.calls.length, 0);
+  }
+  const deleted = await run(t, ["topologies", "delete", "a/b", "--yes", "--json"], { responses: replies(receipt) });
+  assert.equal(deleted.status, 0);
+  assert.equal(deleted.calls[1].method, "DELETE");
+  assert.equal(deleted.calls[1].url.pathname, "/rest/v1/topologies/a%2Fb");
+  const confirmed = await run(t, args, { files, tty: true, responses: replies(receipt) });
+  assert.equal(confirmed.status, 0);
+  assert.match(confirmed.err, /create topology ci from topology.json/u);
+});
+
+test("CLI rejects topology file failures before login without exposing contents", async (t) => {
+  for (const content of [undefined, "{synthetic-document-secret", "null", "[]", '"synthetic-document-secret"']) {
+    const result = await run(t, ["topologies", "create", "--name", "ci", "--file", "bad.json", "--yes"], {
+      files: content === undefined ? {} : { "bad.json": content },
+    });
+    assert.equal(result.status, 2);
+    assert.equal(result.calls.length, 0);
+    assert.doesNotMatch(result.out + result.err, /synthetic-document-secret/u);
+  }
+});
+
+test("CLI waits print selected final resource IDs and fail unsuccessful operations", async (t) => {
+  for (const status of ["Completed", "completed", "Failed", "Cancelled"]) {
+    const final = {
+      ...receipt,
+      is_completed: true,
+      status,
+      result: { id: "lab-one", password: "synthetic-result-secret" },
+    };
+    const result = await run(t, ["operations", "wait", "one", "--interval", "0.001", "--json"], {
+      responses: [login(), json(receipt), json(final), json({})],
+    });
+    assert.equal(result.status, status.toLowerCase() === "completed" ? 0 : 1);
+    assert.deepEqual(JSON.parse(result.out), { ...receipt, is_completed: true, status, result_id: "lab-one" });
+    assert.doesNotMatch(result.out + result.err, /synthetic-result-secret/u);
+  }
+  const timed = await run(t, ["operations", "wait", "one", "--timeout", "0.005"], {
+    responses: [login(), () => new Promise(() => {}), json({})],
+  });
+  assert.equal(timed.status, 1);
+  assert.match(timed.err, /timeout/u);
+});
+
+test("CLI validates wait flags before login", async (t) => {
+  for (const flag of ["--timeout", "--interval"]) {
+    for (const value of ["0", "-1", "Infinity", "nope", "1e309"]) {
+      const result = await run(t, ["operations", "wait", "one", flag, value], { env: {}, unreadable: true });
+      assert.equal(result.status, 2);
+      assert.equal(result.calls.length, 0);
+    }
+  }
+});
+
+test("CLI device reads select all groups without authorization or nested credentials", async (t) => {
+  const record = {
+    devices: {
+      veos: [{ hostname: "leaf-one", internal_ip: "192.0.2.1", password: "synthetic-device-secret" }],
+      other: [{ hostname: "host-one", internal_ip: "2001:db8::1" }],
+    },
+  };
+  const result = await run(t, ["labs", "devices", "lab-one", "--json"], { responses: replies(record) });
+  assert.equal(result.status, 0);
+  assert.equal(result.calls[1].method, "GET");
+  assert.deepEqual(JSON.parse(result.out), [
+    { hostname: "leaf-one", internal_ip: "192.0.2.1" },
+    { hostname: "host-one", internal_ip: "2001:db8::1" },
+  ]);
+  assert.doesNotMatch(result.out + result.err, /synthetic-device-secret|\[y\/N\]/u);
+  const text = await run(t, ["labs", "devices", "lab-one"], { responses: replies(record) });
+  assert.equal(text.status, 0);
+  assert.match(text.out, /hostname\s+internal_ip/u);
+  const empty = await run(t, ["labs", "devices", "lab-one", "--json"], { responses: replies({ devices: {} }) });
+  assert.equal(empty.out, "[]\n");
+  for (const devices of [
+    null,
+    [],
+    { veos: null },
+    { veos: [null] },
+    { veos: [{ hostname: "one", internal_ip: "" }] },
+  ]) {
+    const bad = await run(t, ["labs", "devices", "lab-one", "--json"], { responses: replies({ devices }) });
+    assert.equal(bad.status, 1);
+    assert.equal(bad.out, "");
+  }
+});

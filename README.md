@@ -78,6 +78,7 @@ The library does not load environment files.
 | ------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
 | `labs list [--all] [--name <name>] [--state <state>]`                    | List labs. State names include `ready`, `running`, and `deployment_failed`. |
 | `labs show <id>`                                                         | Show selected fields for an exact lab ID.                                   |
+| `labs devices <id>`                                                      | Show selected hostnames and internal device addresses.                      |
 | `labs create --name <name> --topology <filename> [--description <text>]` | Create a lab from an existing topology filename.                            |
 | `labs update <id> [--name <name>] [--description <text>]`                | Change a name or description. At least one flag is required.                |
 | `labs delete <id>`                                                       | Delete a lab.                                                               |
@@ -87,7 +88,10 @@ The library does not load environment files.
 | `labs stop <id>`                                                         | Request that ACT stops a lab.                                               |
 | `topologies list [--all] [--name <name>]`                                | Find existing topology filenames.                                           |
 | `topologies show <id>`                                                   | Show selected topology metadata.                                            |
+| `topologies create --name <name> --file <path> [--description <text>]`   | Create a topology from a JSON document file.                                |
+| `topologies delete <id>`                                                 | Delete an exact topology after removing its labs.                           |
 | `operations show <id>`                                                   | Read operation status once.                                                 |
+| `operations wait <id> [--timeout <seconds>] [--interval <seconds>]`      | Wait for successful operation completion.                                   |
 
 Global flags `--help`, `--env-file`, and `--json` work before or after the command.
 List commands default to the authenticated user.
@@ -106,7 +110,7 @@ act labs update lab-one --description ""
 ```
 
 The empty description clears the existing description.
-Every lab mutation asks for confirmation before login.
+Every lab or topology mutation asks for confirmation before login.
 The prompt names the action and target, and accepts `y` or `yes` without case sensitivity.
 If terminal input or prompt output is unavailable, the action requires `--yes`.
 
@@ -123,6 +127,41 @@ Use the receipt ID for a later `operations show` command.
 A successful exit means that the API request succeeded, not that a background operation succeeded.
 Operation show reports a failed operation as data when its status request succeeds.
 
+### Topology files and operation waits
+
+The topology creation command reads a JSON object before login.
+To convert an existing YAML topology, use `yq` version 4:
+
+```sh
+yq -o=json '.' topology.yml > topology.json
+act topologies create --name ci-topology --file topology.json --yes --json
+```
+
+Topology files can contain device credentials.
+Keep them out of logs, source control, and CI artifacts.
+The library accepts a parsed document through `createTopology({ name, file, description })`.
+It sends the document as the `file` field in a JSON request.
+The library does not read files or parse YAML.
+
+Use the operation ID from a mutation receipt with `operations wait`:
+
+```sh
+act operations wait operation-one --timeout 1800 --interval 10 --json
+```
+
+The default total wait is 1,800 seconds, with 10 seconds between incomplete responses.
+The wait command exits zero only for a completed operation with status `Completed`, without case sensitivity.
+Failed completion and timeout return status one.
+The command prints one selected final record, with `result_id` when `result.id` contains a resource ID.
+Use that ID with `topologies show` to obtain `topology_pathname` for lab creation.
+Existing mutation commands still return immediately, and `operations show` still reports status without interpreting success.
+
+`labs devices <id> --json` returns rows with only `hostname` and `internal_ip`.
+Unavailable or malformed device data causes a failure.
+An empty device collection produces `[]`.
+Before using these rows in a hosts file, require safe hostnames, literal IP addresses, and no conflicting mappings.
+Device addresses alone do not prove readiness or reachability.
+
 ### Output and failures
 
 List commands show tables by default, and detail commands show selected scalar fields.
@@ -137,9 +176,13 @@ Prompts and errors use standard error.
 | Lab detail       | `id`, `name`, `description`, `state`, `user`, `topology_definition`                 |
 | Topology detail  | `id`, `name`, `created_by`, `topology_pathname`, `diagram_pathname`, `device_count` |
 | Operation        | `id`, `schema_type`, `status`, `is_completed`                                       |
-| Mutation receipt | The lab and operation fields that ACT returns                                       |
+| Operation wait   | The operation fields and optional scalar `result_id`                                |
+| Device addresses | `hostname`, `internal_ip`                                                           |
+| Mutation receipt | The resource and operation fields that ACT returns                                  |
 
-The CLI omits missing fields, fields with unexpected types, unknown fields, and nested objects.
+The CLI selects known fields and excludes raw nested objects.
+Device output requires both address fields, and wait output selects `result_id` from the operation result.
+Other output omits missing fields and fields with unexpected types.
 It escapes terminal control characters in text output.
 Selected fields can still contain sensitive text that a user supplies.
 Review output before sharing it.
@@ -195,7 +238,10 @@ Missing or unusable metadata does not invalidate a login with a usable token.
 | `deployLab`, `undeployLab`, `startLab`, `stopLab` | Request a lifecycle action with an ID and request parameters.                |
 | `listTopologies(filters, options)`                | Collect matching existing topologies from the requested offset.              |
 | `getTopology(id, options)`                        | Read one topology.                                                           |
+| `createTopology(input, options)`                  | Create a topology with `name`, parsed `file`, and optional `description`.    |
+| `deleteTopology(id, options)`                     | Delete an exact topology without deleting its labs automatically.            |
 | `getOperation(id, options)`                       | Read one operation without polling.                                          |
+| `waitForOperation(id, options)`                   | Wait for completion and preserve the final status and result.                |
 
 Lab filters are `name`, `user`, `topology_definition`, and numeric `state`.
 Use the exported `LAB_STATES` constants, including `LAB_STATES.READY` with value zero.
@@ -279,8 +325,27 @@ The default timeout is 90,000 milliseconds per request, including response body 
 Timeouts must be positive finite numbers.
 
 The client rejects redirects and sends each mutation at most once.
-It does not retry requests or poll operations.
-An empty successful response returns `undefined`.
+It does not retry requests.
+Only an explicit `waitForOperation` call polls operation status.
+That method accepts `waitTimeoutMs` for the total wait and `pollIntervalMs` for the delay between incomplete responses.
+Their defaults are 1,800,000 and 10,000 milliseconds respectively.
+Both values must be positive finite numbers.
+The total wait covers requests and delays, and the caller signal can cancel either.
+The existing `timeoutMs` still limits each request within the remaining total time.
+The method returns completed operations, including failed operations, without interpreting their status:
+
+```ts
+import { ACTClient, type WaitForOperationOptions } from "@dlobato/act-client";
+
+export async function waitForACT(client: ACTClient, id: string, options: WaitForOperationOptions = {}) {
+  const operation = await client.waitForOperation(id, options);
+  return { completed: operation.is_completed, status: operation.status };
+}
+```
+
+Waits stop on malformed status fields or request failures without retrying.
+
+Direct methods return `undefined` for an empty successful response.
 List methods require a pagination envelope, an object with a `result` array.
 They collect matching records from the requested offset onward.
 List parameters support `pageSize` and `offset`, with defaults of 200 and zero.

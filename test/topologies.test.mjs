@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { token, json, recordingClient } from "./helpers.mjs";
+import { token, json, recordingClient, expectError } from "./helpers.mjs";
 
 test("topology queries preserve filters and zero device counts across pages", async () => {
   const filters = {
@@ -57,4 +57,51 @@ test("topology IDs and numeric filters are validated", async () => {
   for (const device_count of [-1, 1.5, null, "0"])
     await assert.rejects(client.listTopologies({ device_count }), TypeError);
   assert.equal(calls.length, 1);
+});
+
+test("topology mutations send JSON once and return operation receipts without polling", async () => {
+  const operation = { id: "op-one", is_completed: false, status: "Pending" };
+  const { client, calls } = recordingClient([json({ token }), json(operation), json(operation), json(operation)]);
+  await client.connect();
+  const file = { nodes: [{ hostname: "leaf-one" }] };
+  assert.deepEqual(await client.createTopology({ name: "ci", file }), operation);
+  assert.deepEqual(JSON.parse(calls[1].body), { name: "ci", description: "", file });
+  assert.equal(calls[1].method, "POST");
+  assert.equal(calls[1].url.pathname, "/rest/v1/topologies");
+  await client.createTopology({ name: "ci", file, description: "temporary" });
+  assert.equal(JSON.parse(calls[2].body).description, "temporary");
+  assert.deepEqual(await client.deleteTopology("topology/one"), operation);
+  assert.equal(calls[3].method, "DELETE");
+  assert.equal(calls[3].url.pathname, "/rest/v1/topologies/topology%2Fone");
+  assert.equal(calls.length, 4);
+});
+
+test("invalid topology mutations fail before requests", async () => {
+  const { client, calls } = recordingClient([json({ token })]);
+  await client.connect();
+  for (const input of [
+    {},
+    { name: "", file: {} },
+    { name: " ", file: {} },
+    ...[null, [], "document", 1].map((file) => ({ name: "ci", file })),
+    { name: "ci", file: {}, description: null },
+  ])
+    await assert.rejects(client.createTopology(input), TypeError);
+  for (const id of ["", " ", ".", "..", null]) await assert.rejects(client.deleteTopology(id), TypeError);
+  assert.equal(calls.length, 1);
+});
+
+test("topology cancellation and HTTP failures never repeat mutations", async () => {
+  const { client, calls } = recordingClient([json({ token }), json({}, 409)]);
+  await client.connect();
+  await assert.rejects(
+    client.createTopology({ name: "ci", file: {} }, { signal: AbortSignal.abort() }),
+    expectError("aborted"),
+  );
+  await assert.rejects(client.deleteTopology("in-use"), expectError("http", 409));
+  assert.equal(calls.length, 2);
+  const timed = recordingClient([json({ token }), () => new Promise(() => {})]);
+  await timed.client.connect();
+  await assert.rejects(timed.client.createTopology({ name: "ci", file: {} }, { timeoutMs: 5 }), expectError("timeout"));
+  assert.equal(timed.calls.length, 2);
 });

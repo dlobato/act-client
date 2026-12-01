@@ -1,8 +1,15 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 export type ACTRecord = Record<string, unknown>;
 
 export interface RequestOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
+}
+
+export interface WaitForOperationOptions extends RequestOptions {
+  waitTimeoutMs?: number;
+  pollIntervalMs?: number;
 }
 
 export interface ACTClientOptions {
@@ -45,6 +52,12 @@ export interface CreateLabRequest {
 
 export interface UpdateLabRequest {
   name?: string;
+  description?: string;
+}
+
+export interface CreateTopologyRequest {
+  name: string;
+  file: ACTRecord;
   description?: string;
 }
 
@@ -243,8 +256,55 @@ export class ACTClient {
     return this.#request("GET", resourcePath("topologies", id), options);
   }
 
+  async createTopology(input: CreateTopologyRequest, options: RequestOptions = {}): Promise<ACTRecord | undefined> {
+    if (!nonemptyString(input.name) || !isRecord(input.file)) {
+      throw new TypeError("A topology name and document object are required");
+    }
+    const description = input.description === undefined ? "" : input.description;
+    if (typeof description !== "string") throw new TypeError("The topology description must be a string");
+    return this.#request("POST", "/topologies", options, { name: input.name, description, file: input.file });
+  }
+
+  async deleteTopology(id: string, options: RequestOptions = {}): Promise<ACTRecord | undefined> {
+    return this.#request("DELETE", resourcePath("topologies", id), options);
+  }
+
   async getOperation(id: string, options: RequestOptions = {}): Promise<ACTRecord | undefined> {
     return this.#request("GET", resourcePath("operations", id), options);
+  }
+
+  async waitForOperation(id: string, options: WaitForOperationOptions = {}): Promise<ACTRecord> {
+    const path = resourcePath("operations", id);
+    const waitTimeoutMs = timeoutValue(options.waitTimeoutMs === undefined ? 1_800_000 : options.waitTimeoutMs);
+    const pollIntervalMs = timeoutValue(options.pollIntervalMs === undefined ? 10_000 : options.pollIntervalMs);
+    const requestTimeoutMs = timeoutValue(options.timeoutMs === undefined ? this.#timeoutMs : options.timeoutMs);
+    const started = performance.now();
+    const remaining = () => waitTimeoutMs - (performance.now() - started);
+    while (true) {
+      if (options.signal?.aborted) throw new ACTError("aborted", "GET", path);
+      const remainingMs = remaining();
+      if (remainingMs <= 0) throw new ACTError("timeout", "GET", path);
+      const operation = await this.getOperation(id, {
+        ...options,
+        timeoutMs: Math.min(requestTimeoutMs, remainingMs),
+      });
+      if (remaining() <= 0) throw new ACTError("timeout", "GET", path);
+      if (!operation || typeof operation.is_completed !== "boolean" || !nonemptyString(operation.status)) {
+        throw new ACTError("response", "GET", path);
+      }
+      if (operation.is_completed) return operation;
+      const nextPoll = performance.now() + pollIntervalMs;
+      while (performance.now() < nextPoll) {
+        if (remaining() <= 0) throw new ACTError("timeout", "GET", path);
+        try {
+          await delay(Math.max(1, Math.min(nextPoll - performance.now(), remaining(), 2_147_483_647)), undefined, {
+            ...(options.signal ? { signal: options.signal } : {}),
+          });
+        } catch {
+          throw new ACTError("aborted", "GET", path);
+        }
+      }
+    }
   }
 
   async #list(path: string, filters: ACTRecord, options: ListOptions): Promise<ACTRecord[]> {
