@@ -374,10 +374,11 @@ Run `npx --no-install openspec list` to list the changes.
 
 ## Publish to npm
 
-The [publish workflow](.github/workflows/publish.yml) publishes stable GitHub releases to npm.
+The [release workflow](.github/workflows/publish.yml) stages stable GitHub releases on npm.
+A staged version is a release candidate that requires approval before public installation.
 It skips prereleases and requires a tag of `v<version>` that matches `package.json` and `package-lock.json`.
-It runs `npm ci`, `npm run check`, and `npm pack --dry-run` before publication.
-Draft releases and tag pushes alone do not publish a package.
+It runs `npm ci`, `npm run check`, and `npm pack --dry-run` before staging.
+Draft releases and tag pushes alone do not stage a package.
 
 ### Initial npm setup
 
@@ -387,27 +388,66 @@ If the package does not exist on npm, publish its first version with the manual 
 
 In the npm package settings, add a GitHub Actions trusted publisher with these values:
 
-| Field                | Value         |
-| -------------------- | ------------- |
-| Organization or user | `dlobato`     |
-| Repository           | `act-client`  |
-| Workflow filename    | `publish.yml` |
-| Environment name     | Leave empty.  |
+| Field                | Value                    |
+| -------------------- | ------------------------ |
+| Organization or user | `dlobato`                |
+| Repository           | `act-client`             |
+| Workflow filename    | `publish.yml`            |
+| Environment name     | Leave empty.             |
+| Allowed actions      | `npm stage publish` only |
 
 Trusted publishing uses short-lived identity tokens instead of a stored npm token.
 The workflow needs no `NPM_TOKEN` secret.
+Leave the Allow npm publish checkbox unchecked.
+Enable two-factor authentication on the npm account that approves releases.
 Complete the first automated publication within two days of creating the connection, or recreate the expired connection.
 See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for the external requirements.
 
 ### Automated releases
 
-Update `package.json` and `package-lock.json` to a new stable version, such as `0.1.1`.
+Use the same stable version in `package.json` and `package-lock.json`.
+For future patch releases, update both files together without creating a Git tag:
+
+```sh
+npm version patch --no-git-tag-version
+```
+
 Commit those files and merge the change and publish workflow into `main`.
-Create and publish a GitHub release from that commit with the matching tag, such as `v0.1.1`.
+Create and publish a GitHub release from that commit with the matching tag, such as `v0.1.2`.
 Leave the prerelease option disabled.
-Inspect the Publish to npm workflow result after publication.
-Each release needs a version that npm does not already contain.
+Inspect the Stage npm release workflow result.
+A successful run stages the package and leaves public publication pending approval.
+Each release needs a version that npm does not already contain as staged or published.
+If a retry reports an existing staged version, inspect that stage before another attempt.
+Rerunning an older release uses that release's tagged workflow.
 After publication, corrections require a new version.
+
+### Approve a staged release
+
+Use Node.js 24 and the current npm 11 release on your computer.
+Sign in with an npm account that has write access to this package.
+Run these commands to update npm, authenticate, and list the staged versions:
+
+```sh
+npm install --global npm@11
+npm login --registry=https://registry.npmjs.org/
+npm stage list @dlobato/act-client --registry=https://registry.npmjs.org/
+```
+
+Replace `STAGE_ID` below with the identifier for the intended version.
+Inspect its version, source commit, and package contents in npm before approval.
+
+```sh
+npm stage view STAGE_ID --registry=https://registry.npmjs.org/
+```
+
+To publish the staged version publicly, approve it and complete the two-factor authentication prompt:
+
+```sh
+npm stage approve STAGE_ID --registry=https://registry.npmjs.org/
+```
+
+See [npm staged publishing](https://docs.npmjs.com/cli/v11/commands/npm-stage) for the approval commands.
 
 ### Manual first publication
 
