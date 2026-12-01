@@ -20,6 +20,27 @@ The client MUST exchange an API key at `POST /rest/v1/auth/login` and require a 
 - WHEN login returns a missing, empty, or nonstring token
 - THEN the connection fails and the client retains no authenticated session
 
+### Requirement: Session metadata
+
+After authentication, the client MUST return available `user_name` and `expiration` values without the bearer token.
+It MUST include only a nonempty string `user_name` and a finite numeric `expiration`, without conversion.
+Missing or unusable metadata MUST NOT fail an otherwise valid login.
+
+#### Scenario: Login includes session metadata
+
+- WHEN login returns a usable token, a nonempty string `user_name`, and a finite numeric `expiration`
+- THEN the connection result includes those metadata values unchanged and excludes the bearer token
+
+#### Scenario: Login omits session metadata
+
+- WHEN login returns a usable token without either metadata field
+- THEN the connection succeeds and returns an object without those metadata fields
+
+#### Scenario: Login includes unusable metadata
+
+- WHEN login returns a usable token with an empty or nonstring `user_name`, or a nonnumeric or nonfinite `expiration`
+- THEN the connection succeeds and omits each unusable metadata field
+
 ### Requirement: Session termination
 
 The client MUST send authenticated logout to `POST /rest/v1/auth/logout` and clear its local token even when logout fails.
@@ -38,6 +59,11 @@ It MUST exclude API keys, tokens, and raw response bodies from generated errors 
 
 - WHEN ACT returns a redirect during authentication
 - THEN the client fails without sending credentials to the redirect destination
+
+#### Scenario: Error response contains nested credentials
+
+- WHEN ACT rejects a request with a response body that contains nested passwords
+- THEN the generated error excludes the response body and those passwords
 
 ### Requirement: Bounded and cancellable requests
 
@@ -74,6 +100,7 @@ Generated HTTP errors MUST identify the method, API path, and status.
 
 List requests MUST use `pageSize` and `offset`, preserve filters, and collect entries from `result`.
 The client MUST stop on an empty result or a reached `total` and reject invalid pagination metadata.
+It MUST use the filtered `total`, rather than `resource_total`, to determine completion.
 
 #### Scenario: Server changes the page size
 
@@ -84,6 +111,11 @@ The client MUST stop on an empty result or a reached `total` and reject invalid 
 
 - WHEN ACT omits `total`
 - THEN the client continues until ACT returns an empty result
+
+#### Scenario: Filtered total differs from the tenant total
+
+- WHEN ACT returns three matching records across pages with `total: 3` and `resource_total: 100`
+- THEN the client returns those three records and stops at the filtered total
 
 ### Requirement: No automatic mutation retries
 

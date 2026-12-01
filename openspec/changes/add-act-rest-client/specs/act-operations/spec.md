@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let the future ACTuator side panel inspect an asynchronous ACT operation and decide when to refresh its status.
+Let callers inspect an asynchronous ACT operation and decide when to refresh its status.
 
 ## ADDED Requirements
 
