@@ -1,6 +1,6 @@
 {
   "name": "@dlobato/act-client",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "TypeScript client for the ACT REST API.",
   "license": "MIT",
   "repository": {
