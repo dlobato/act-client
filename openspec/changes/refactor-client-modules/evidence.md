@@ -155,3 +155,26 @@ export declare class ACTClient {
   waitForOperation(id: string, options?: WaitForOperationOptions): Promise<ACTRecord>;
 }
 ```
+
+## Implementation validation
+
+`src/index.ts` now contains 25 lines of explicit public exports.
+`src/client.ts` contains 211 lines, and `src/lab-lifecycle.ts` contains 188 lines.
+The other extracted library modules contain 29 to 88 lines each.
+
+On Node.js 24.23.0, `npm run check` passed with 109 tests and seven OpenSpec items.
+The three added tests passed against the baseline before extraction and the completed refactor afterward.
+The archive test installs only production dependencies from the npm cache and compiles the same strict consumer outside the checkout.
+It also exercises the installed executable and rejects internal package subpaths.
+
+A TypeScript compiler comparison resolved every re-export to its declaration and printed the normalized syntax.
+All 25 exported declarations matched the baseline exactly, including every public class signature and type.
+The existing tests retain coverage for error identity, filtered pagination, state zero, request counts, cancellation, deadlines, and session replacement.
+
+A final source review traced session capture, workflow registration, cancellation, and cleanup across the new module boundaries.
+The client retains private credentials and controllers.
+Request callbacks preserve the injected fetch receiver and captured lifecycle token.
+Direct mutations still send one request, and the explicit operation wait retains its original completion rules.
+
+`package.json`, `package-lock.json`, `.github/`, and `openspec/specs/` have no changes from the baseline.
+The refactor adds no dependency, API behavior, release change, or live ACT test.
