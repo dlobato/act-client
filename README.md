@@ -561,6 +561,27 @@ NODE_EXTRA_CA_CERTS=/absolute/path/act-ca.pem node your-app.mjs
 
 ## Development workflow
 
+The library uses these modules:
+
+| File                    | Responsibility                                                       |
+| ----------------------- | -------------------------------------------------------------------- |
+| `src/index.ts`          | Export the public values and types.                                  |
+| `src/client.ts`         | Own private sessions and the public resource methods.                |
+| `src/types.ts`          | Define public request, response, and lifecycle types.                |
+| `src/errors.ts`         | Define the two public error classes.                                 |
+| `src/request.ts`        | Send HTTP requests and handle timeouts, cancellation, and responses. |
+| `src/pagination.ts`     | Read every matching page and retain filters.                         |
+| `src/operation-wait.ts` | Poll one operation within a total timeout.                           |
+| `src/lab-policy.ts`     | Define lab states and action eligibility.                            |
+| `src/lab-lifecycle.ts`  | Bring one constrained lab to Running.                                |
+| `src/validation.ts`     | Validate shared values, URLs, resource IDs, and durations.           |
+| `src/cli-command.ts`    | Define CLI commands, credentials, prompts, and selected output.      |
+| `src/cli.ts`            | Start the executable.                                                |
+
+Implementation modules import their dependencies directly rather than through `src/index.ts`.
+Consumers import the public package root, `@dlobato/act-client`.
+The client keeps credentials and session state private.
+
 From a source checkout, install the dependencies and run the development tasks:
 
 ```sh
@@ -582,6 +603,9 @@ The hook uses lint-staged to run ESLint fixes and Prettier on staged files.
 Staged files are the files selected for a commit.
 The hook then runs strict TypeScript analysis across `src/`.
 ESLint also detects unhandled Promises and async functions used where synchronous callbacks are required.
+It requires type-only imports and prevents implementation modules from importing the public entry.
+TypeScript rejects unused declarations, missing returns, and accidental switch fallthrough.
+EditorConfig gives supported editors the same whitespace defaults as Prettier.
 
 Run these commands from the package directory:
 
@@ -600,6 +624,10 @@ Run these commands from the package directory:
 The formatter excludes generated output, local agent files, credential files, and the dependency lockfile.
 Tests use synthetic responses and require no ACT credentials.
 The test suite also compiles the TypeScript examples in this README.
+Public API tests compile a consumer that imports every public type and calls every client method.
+The package test installs an archive in a temporary directory and exercises its declarations, root import, and executable.
+It also makes sure that internal module imports remain unavailable through the package export map.
+The archive installation uses the npm cache populated by `npm ci` and requires no network access.
 
 GitHub Actions runs `npm ci` and `npm run check` for pull requests to `main` and every push to `main`.
 The workflow uses Node.js 22.12.0 and Node.js 24.

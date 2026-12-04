@@ -4,7 +4,10 @@ import { createInterface } from "node:readline/promises";
 import type { Readable, Writable } from "node:stream";
 import { parseEnv } from "node:util";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
-import { ACTClient, ACTError, LAB_STATES, type ACTRecord } from "./index.js";
+import { ACTClient } from "./client.js";
+import { ACTError } from "./errors.js";
+import { LAB_STATES } from "./lab-policy.js";
+import type { ACTRecord } from "./types.js";
 
 interface CLIOptions {
   cwd?: string;
