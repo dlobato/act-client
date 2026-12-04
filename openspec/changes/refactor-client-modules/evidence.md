@@ -185,3 +185,14 @@ The first CI run passed on Node.js 24 but exposed an npm 10 difference on Node.j
 Despite `--ignore-scripts`, npm 10 runs the `prepare` hook and places its output before the archive JSON.
 The archive test now reads the JSON array after that output.
 A local Node.js 22.14.0 trial with npm 10 and `HUSKY=0` reproduced the hook output and passed after the fix.
+
+## Remote CI
+
+[Checks run 47332537823](https://github.com/dlobato/act-client/actions/runs/47332537823) passed at commit `232fa1cbaf990ca66db0d08c6b5824791b5a9b1c`.
+Both jobs ran `npm ci` and `npm run check` successfully.
+The matrix covered Node.js 22.12.0 and 24 with 109 tests and seven OpenSpec items per job.
+The remaining completion commit updates only this evidence and the task status.
+
+[PR 11](https://github.com/dlobato/act-client/pull/11) remains open for review.
+The implementation completes all 16 tracked tasks and leaves the OpenSpec change active.
+No live ACT testing or archive operation forms part of this delivery.

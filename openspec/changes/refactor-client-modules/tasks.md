@@ -31,7 +31,7 @@
 
 ## 6. Integration evidence
 
-- [ ] 6.1 Run `npm run check` on the existing CI Node.js versions. Record terminal results and distinguish local execution from remote CI results.
+- [x] 6.1 Run `npm run check` on the existing CI Node.js versions. Record terminal results and distinguish local execution from remote CI results.
 - [x] 6.2 Compare the final public surface and installed archive with the baseline. Record the result and make sure that no runtime dependency, API contract, credential handling, or release setting changes.
 
 ## Workflow follow-up
