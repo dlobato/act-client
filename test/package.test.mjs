@@ -45,7 +45,7 @@ test("the installed archive supplies runtime exports, declarations, and CLI with
       `
       import assert from "node:assert/strict";
       import * as api from "@dlobato/act-client";
-      assert.deepEqual(Object.keys(api).sort(), ["ACTClient", "ACTError", "LAB_STATES", "LabLifecycleError", "getLabActionAvailability"]);
+      assert.deepEqual(Object.keys(api).sort(), ["ACTClient", "ACTError", "LAB_STATES", "LabLifecycleError", "getLabActionAvailability", "getTopologyValidationFailure"]);
       const client = new api.ACTClient({ baseUrl: "https://act.example.test", apiKey: "synthetic-key" });
       await assert.rejects(client.getLab("lab"), api.ACTError);
       for (const path of ["@dlobato/act-client/dist/index.js", "@dlobato/act-client/request"]) {

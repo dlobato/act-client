@@ -1,4 +1,5 @@
 import { ACTError } from "./errors.js";
+import { readHTTPValidationDetails } from "./http-validation.js";
 import type { ACTRecord, RequestOptions } from "./types.js";
 import { isRecord, timeoutValue } from "./validation.js";
 
@@ -52,8 +53,9 @@ export async function request(
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       if (!response.ok) {
-        void response.body?.cancel().catch(() => {});
-        throw new ACTError("http", method, path, response.status);
+        const details = response.status === 422 ? await readHTTPValidationDetails(response, signal) : undefined;
+        if (response.status !== 422) void response.body?.cancel().catch(() => {});
+        throw new ACTError("http", method, path, response.status, details);
       }
       const text = await response.text();
       if (text.length === 0) return undefined;

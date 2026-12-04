@@ -11,6 +11,9 @@ export type {
   CreateLabRequest,
   UpdateLabRequest,
   CreateTopologyRequest,
+  UpdateTopologyRequest,
+  TopologyValidationFailure,
+  ACTValidationIssue,
   LabAction,
   LabActionAvailability,
   LabLifecycleStage,
@@ -23,3 +26,4 @@ export type {
 } from "./types.js";
 export { ACTError, LabLifecycleError } from "./errors.js";
 export { LAB_STATES, getLabActionAvailability } from "./lab-policy.js";
+export { getTopologyValidationFailure } from "./topology-validation.js";
