@@ -241,6 +241,7 @@ Missing or unusable metadata does not invalidate a login with a usable token.
 | `listTopologies(filters, options)`                | Collect matching existing topologies from the requested offset.              |
 | `getTopology(id, options)`                        | Read one topology.                                                           |
 | `createTopology(input, options)`                  | Create a topology with `name`, parsed `file`, and optional `description`.    |
+| `updateTopology(id, input, options)`              | Update the parsed `file` of an exact topology without changing metadata.     |
 | `deleteTopology(id, options)`                     | Delete an exact topology without deleting its labs automatically.            |
 | `getOperation(id, options)`                       | Read one operation without polling.                                          |
 | `waitForOperation(id, options)`                   | Wait for completion and preserve the final status and result.                |
@@ -317,6 +318,108 @@ Inspect both `is_completed` and `status` in the returned operation.
 Completion alone does not establish success.
 The extension owns VS Code views and credential storage.
 This package imports no VS Code modules.
+
+## Topology updates
+
+`updateTopology(id, { file }, options)` sends one `PATCH /rest/v1/topologies/{id}` with the parsed document under `file`.
+It preserves unknown document fields and sends no metadata, diagram, or lab changes.
+Parse YAML in your application before calling the client.
+The method rejects missing, null, array, or nonobject documents before the request.
+An object passes only local shape validation. ACT determines whether its contents form a valid topology.
+
+```ts
+import { ACTClient, type UpdateTopologyRequest, type RequestOptions } from "@dlobato/act-client";
+
+export function submitTopology(
+  client: ACTClient,
+  id: string,
+  input: UpdateTopologyRequest,
+  options: RequestOptions = {},
+) {
+  return client.updateTopology(id, input, options);
+}
+```
+
+HTTP acceptance does not prove a successful save.
+The method returns the response unchanged without automatic reads, polling, retries, or lab actions.
+Preserve the draft until a successful operation and a fresh topology read establish that ACT stored the submitted contents.
+Timeout and cancellation can leave an uncertain remote outcome.
+Read the exact topology and retained operation before another submission.
+
+The pinned [actrac update method](https://github.com/Arista-ACT/actrac/blob/9992604a6e65b873e91cbedb84f9fd8298d1b092/actrac/api.py#L289-L329) defines the PATCH request.
+No supported standalone REST validator appears in that reference or the investigated live OpenAPI document.
+The ACT UI Validate button uses private upload and WebSocket calls outside this REST contract.
+Do not use PATCH as a validation-only probe. Valid input changes the saved topology.
+
+No proven conditional update mechanism prevents concurrent edits.
+A fresh read can detect earlier changes but cannot prevent a write between that read and PATCH.
+Live investigation covered a reference from an undeployed Ready lab.
+It did not establish update behavior for deployed labs, running labs, or subsequent deployments.
+Do not rely on `ref_count` alone to discover references.
+
+### Topology validation failures
+
+Invalid topology contents can return HTTP 200 with a pending operation, then fail during ACT validation.
+`getTopologyValidationFailure(operation)` recognizes a completed failed validation operation and returns its original nested result.
+Its typed `error` contains ACT's complete multiline message, including reported node names, fields, and invalid values.
+It preserves unknown fields such as `error_code` and `schema_version` without conversion.
+The nested error code is not the PATCH HTTP status.
+
+The helper returns `undefined` for pending, successful, malformed, or unrelated operations.
+Keep the original operation for a generic fallback message.
+ACT reports topology issues as text, without a stable structured grammar or YAML line and column positions.
+Render messages as text and offer a copy action. Treat them as sensitive data because ACT can echo invalid values.
+
+After the caller submits an update, it can observe the result explicitly:
+
+```ts
+import {
+  ACTClient,
+  getTopologyValidationFailure,
+  type ACTRecord,
+  type WaitForOperationOptions,
+} from "@dlobato/act-client";
+
+export async function observeTopologyUpdate(
+  client: ACTClient,
+  topologyId: string,
+  submitted: ACTRecord,
+  receipt: ACTRecord | undefined,
+  documentsEqual: (stored: unknown, submitted: ACTRecord) => boolean,
+  options: WaitForOperationOptions = {},
+) {
+  const unknown = { status: "unknown", message: "Refresh the exact topology and retain the draft" } as const;
+  if (
+    receipt?.schema_type !== "operation_resource" ||
+    typeof receipt.id !== "string" ||
+    !receipt.id.trim() ||
+    receipt.id === "." ||
+    receipt.id === ".."
+  )
+    return unknown;
+  const operation = await client.waitForOperation(receipt.id, options);
+  if (operation.id !== receipt.id) return unknown;
+  const failure = getTopologyValidationFailure(operation);
+  if (failure) return { status: "failed", message: failure.error } as const;
+  if (typeof operation.status === "string" && operation.status.toLowerCase() === "failed") {
+    return { status: "failed", message: "ACT rejected the topology update. Retain the draft" } as const;
+  }
+  if (
+    operation.is_completed !== true ||
+    typeof operation.status !== "string" ||
+    operation.status.toLowerCase() !== "completed"
+  )
+    return unknown;
+  const saved = await client.getTopology(topologyId, options);
+  if (saved?.id !== topologyId || !documentsEqual(saved.topology, submitted)) return unknown;
+  return { status: "saved", topology: saved } as const;
+}
+```
+
+The caller applies its session, target, ownership, and conflict guards before submission.
+Keep drafts on thrown request errors, including failures during observation or final retrieval.
+Supply a semantic comparison function through `documentsEqual`.
+Compare objects without regard to key order. Array order remains significant.
 
 ## Lab lifecycle policy
 
@@ -545,9 +648,44 @@ The error path is relative to `/rest/v1` and excludes query parameters.
 | `aborted`  | The caller canceled the request.                                                 |
 | `session`  | The request requires a connection, or a newer session action replaced the login. |
 
-Generated errors exclude credentials, response bodies, and underlying error causes.
+Automatic error output excludes credentials, response contents, and underlying error causes.
 Resource responses can contain nested passwords and other sensitive fields.
 Do not log raw responses or copy them into examples and test fixtures.
+
+### HTTP validation diagnostics
+
+An HTTP 422 error can expose `error.validationIssues` through an explicit readonly accessor.
+Each `ACTValidationIssue` contains only `loc`, `msg`, and `type` from a usable entry in ACT's `detail` array.
+`loc` describes a JSON request path with string or numeric segments, such as `["body", "file"]`.
+It does not identify a YAML line or column.
+These request errors differ from the topology errors returned inside a later operation result.
+
+```ts
+import { ACTClient, ACTError, type UpdateTopologyRequest } from "@dlobato/act-client";
+
+export async function submitWithDiagnostics(client: ACTClient, id: string, input: UpdateTopologyRequest) {
+  try {
+    return { status: "accepted", receipt: await client.updateTopology(id, input) } as const;
+  } catch (error) {
+    if (error instanceof ACTError && error.validationIssues) {
+      return { status: "rejected", issues: error.validationIssues } as const;
+    }
+    throw error;
+  }
+}
+```
+
+The accessor preserves issue order and full messages without conversion.
+It discards `input`, `ctx`, `url`, unknown fields, and malformed entries.
+The client accepts diagnostic JSON bodies of at most 65,536 received bytes within the existing request timeout and cancellation limits.
+Unsupported content types, malformed JSON, read failures, oversized bodies, and responses without usable issues leave the accessor undefined.
+These failures retain the generic HTTP error. Actual timeout and cancellation retain their own error codes.
+Other HTTP statuses keep their existing behavior.
+
+Selected messages and location strings can contain sensitive values.
+Read them explicitly for user feedback, render them as text, and keep them out of logs and telemetry.
+`String(error)`, `error.stack`, JSON serialization, and default inspection exclude diagnostic contents, including after accessor use.
+The error retains no raw body or discarded input values.
 
 ## Server certificates
 
