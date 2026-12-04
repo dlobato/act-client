@@ -77,6 +77,84 @@ export const LAB_STATES = Object.freeze({
   CONFIGURING: 12,
 } as const);
 
+export type LabAction = "deploy" | "undeploy" | "start" | "stop";
+export type LabActionAvailability = { status: "allowed" } | { status: "blocked" | "unknown"; reason: string };
+
+const transitionalLabStates: readonly unknown[] = [
+  LAB_STATES.PENDING,
+  LAB_STATES.STOPPING,
+  LAB_STATES.DEPLOYING,
+  LAB_STATES.UNDEPLOYING,
+  LAB_STATES.REBOOTING,
+  LAB_STATES.STARTING,
+  LAB_STATES.CONFIGURING,
+];
+
+export function getLabActionAvailability(state: unknown, action: LabAction): LabActionAvailability {
+  if (transitionalLabStates.includes(state)) {
+    return { status: "blocked", reason: "Wait for the current lab transition to finish." };
+  }
+  if (state === LAB_STATES.READY) {
+    if (action === "deploy") return { status: "allowed" };
+    if (action === "undeploy") return { status: "unknown", reason: "Undeploy from Ready lacks cleanup evidence." };
+    return { status: "blocked", reason: "Deploy the lab first." };
+  }
+  if (state === LAB_STATES.DEPLOYMENT_FAILED) {
+    if (action === "deploy") return { status: "allowed" };
+    if (action === "undeploy")
+      return { status: "unknown", reason: "Cleanup after a failed deployment is unsupported." };
+    return { status: "blocked", reason: "Deploy the lab again after you confirm that its topology exists." };
+  }
+  if (state === LAB_STATES.STOPPED) {
+    if (action === "start" || action === "undeploy") return { status: "allowed" };
+    return { status: "blocked", reason: "The lab is already deployed and stopped." };
+  }
+  if (state === LAB_STATES.RUNNING) {
+    if (action === "stop" || action === "undeploy") return { status: "allowed" };
+    return { status: "blocked", reason: "The lab is already deployed and running." };
+  }
+  return { status: "unknown", reason: "The lab state or its recovery policy is unsupported." };
+}
+
+export type LabLifecycleStage = "observing" | "deploying" | "starting" | "waiting" | "running";
+export type LabSubmissionOutcome = "none" | "accepted" | "unknown";
+export interface LabOperationReceipt {
+  schema_type?: string;
+  id?: string;
+  status?: string;
+  is_completed?: boolean;
+}
+export interface LabLifecycleUpdate {
+  labId: string;
+  stage: LabLifecycleStage;
+  state?: number;
+  action?: LabAction;
+  submitted?: true;
+  receipt?: LabOperationReceipt;
+}
+export interface EnsureLabRunningOptions extends WaitForOperationOptions {
+  expectedUser: string;
+  expectedTopologyDefinition: string;
+  onUpdate?: (update: LabLifecycleUpdate) => void;
+}
+
+export type LabLifecycleErrorCode = ACTErrorCode | "constraint" | "policy" | "operation" | "observer";
+export class LabLifecycleError extends Error {
+  constructor(
+    public readonly code: LabLifecycleErrorCode,
+    public readonly labId: string,
+    public readonly stage: LabLifecycleStage,
+    public readonly submissionOutcome: LabSubmissionOutcome,
+    public readonly operationId?: string,
+    public readonly status?: number,
+  ) {
+    super(
+      `Lab lifecycle stopped (${code}, ${stage}, submission: ${submissionOutcome}). ACT can still complete submitted work.`,
+    );
+    this.name = "LabLifecycleError";
+  }
+}
+
 export type ACTErrorCode = "http" | "network" | "response" | "timeout" | "aborted" | "session";
 
 export class ACTError extends Error {
@@ -144,6 +222,7 @@ export class ACTClient {
   #timeoutMs: number;
   #token: string | undefined;
   #sessionVersion = 0;
+  #labWorkflows = new Set<AbortController>();
 
   constructor(options: ACTClientOptions) {
     this.#baseUrl = tenantUrl(options.baseUrl);
@@ -155,6 +234,7 @@ export class ACTClient {
 
   async connect(options: RequestOptions = {}): Promise<SessionMetadata> {
     const version = ++this.#sessionVersion;
+    for (const workflow of this.#labWorkflows) workflow.abort();
     this.#token = undefined;
     const data = await this.#request("POST", "/auth/login", options, { api_key: this.#apiKey }, undefined, null);
     if (version !== this.#sessionVersion) throw new ACTError("session", "POST", "/auth/login");
@@ -170,6 +250,7 @@ export class ACTClient {
     const token = this.#token;
     this.#token = undefined;
     ++this.#sessionVersion;
+    for (const workflow of this.#labWorkflows) workflow.abort();
     await this.#request("POST", "/auth/logout", options, undefined, undefined, token);
   }
 
@@ -236,6 +317,180 @@ export class ACTClient {
 
   async stopLab(id: string, options: RequestOptions = {}): Promise<ACTRecord | undefined> {
     return this.#request("POST", `${resourcePath("labs", id)}/stop`, options);
+  }
+
+  async ensureLabRunning(id: string, options: EnsureLabRunningOptions): Promise<ACTRecord> {
+    const path = resourcePath("labs", id);
+    const { expectedUser, expectedTopologyDefinition, onUpdate } = options;
+    if (!nonemptyString(expectedUser) || !nonemptyString(expectedTopologyDefinition)) {
+      throw new TypeError("An expected owner and topology definition are required");
+    }
+    const waitTimeoutMs = timeoutValue(options.waitTimeoutMs === undefined ? 1_800_000 : options.waitTimeoutMs);
+    const pollIntervalMs = timeoutValue(options.pollIntervalMs === undefined ? 10_000 : options.pollIntervalMs);
+    const requestTimeoutMs = timeoutValue(options.timeoutMs === undefined ? this.#timeoutMs : options.timeoutMs);
+    const version = this.#sessionVersion;
+    const token = this.#token;
+    const connection = new AbortController();
+    const signal = connection.signal;
+    const callerSignal = options.signal;
+    const cancel = () => connection.abort();
+    const started = performance.now();
+    const remaining = () => waitTimeoutMs - (performance.now() - started);
+    let stage: LabLifecycleStage = "observing";
+    let submissionOutcome: LabSubmissionOutcome = "none";
+    let operationId: string | undefined;
+    let action: LabAction | undefined;
+    let state: number | undefined;
+    const submitted = new Set<LabAction>();
+    const fail = (code: LabLifecycleErrorCode, status?: number) =>
+      new LabLifecycleError(code, id, stage, submissionOutcome, operationId, status);
+    const guard = () => {
+      if (version !== this.#sessionVersion || token === undefined) throw fail("session");
+      if (signal.aborted) throw fail("aborted");
+      if (remaining() <= 0) throw fail("timeout");
+    };
+    const request = async (method: string, target: string) => {
+      guard();
+      if (method === "POST") submissionOutcome = "unknown";
+      const record = await this.#request(
+        method,
+        target,
+        {
+          signal,
+          timeoutMs: Math.min(requestTimeoutMs, remaining()),
+        },
+        undefined,
+        undefined,
+        token,
+      );
+      guard();
+      if (method === "POST") submissionOutcome = "accepted";
+      return record;
+    };
+    const readLab = async () => {
+      const lab = await request("GET", path);
+      if (
+        !lab ||
+        lab.id !== id ||
+        lab.user !== expectedUser ||
+        lab.topology_definition !== expectedTopologyDefinition
+      ) {
+        throw fail("constraint");
+      }
+      state = typeof lab.state === "number" && Number.isFinite(lab.state) ? lab.state : undefined;
+      return lab;
+    };
+    const update = (receipt?: ACTRecord, submission?: true) => {
+      const selected: LabOperationReceipt = {};
+      if (receipt) {
+        if (nonemptyString(receipt.schema_type)) selected.schema_type = receipt.schema_type;
+        if (nonemptyString(receipt.id)) selected.id = receipt.id;
+        if (nonemptyString(receipt.status)) selected.status = receipt.status;
+        if (typeof receipt.is_completed === "boolean") selected.is_completed = receipt.is_completed;
+      }
+      try {
+        onUpdate?.({
+          labId: id,
+          stage,
+          ...(state === undefined ? {} : { state }),
+          ...(action === undefined ? {} : { action }),
+          ...(submission ? { submitted: submission } : {}),
+          ...(receipt ? { receipt: selected } : {}),
+        });
+      } catch {
+        throw fail("observer");
+      }
+      guard();
+    };
+    const pause = async () => {
+      const nextPoll = performance.now() + pollIntervalMs;
+      while (performance.now() < nextPoll) {
+        guard();
+        await delay(Math.max(1, Math.min(nextPoll - performance.now(), remaining(), 2_147_483_647)), undefined, {
+          signal,
+        });
+      }
+      guard();
+    };
+    this.#labWorkflows.add(connection);
+    callerSignal?.addEventListener("abort", cancel, { once: true });
+    if (callerSignal?.aborted) cancel();
+    try {
+      guard();
+      let lab = await readLab();
+      while (true) {
+        guard();
+        if (lab.state === LAB_STATES.RUNNING) {
+          stage = "running";
+          update();
+          return lab;
+        }
+        const candidate =
+          lab.state === LAB_STATES.READY ? "deploy" : lab.state === LAB_STATES.STOPPED ? "start" : undefined;
+        if (
+          candidate &&
+          !submitted.has(candidate) &&
+          getLabActionAvailability(lab.state, candidate).status === "allowed"
+        ) {
+          stage = candidate === "deploy" ? "deploying" : "starting";
+          action = candidate;
+          update();
+          const previousState = lab.state;
+          lab = await readLab();
+          if (lab.state !== previousState) continue;
+          operationId = undefined;
+          const receipt = await request("POST", `${path}/${candidate}`);
+          submitted.add(candidate);
+          const recognized = receipt?.schema_type === "operation_resource";
+          if (recognized && nonemptyString(receipt.id) && receipt.id !== "." && receipt.id !== "..")
+            operationId = receipt.id;
+          update(receipt, true);
+          if (recognized) {
+            if (!operationId) throw fail("response");
+            let operation = receipt;
+            let observed = false;
+            while (true) {
+              if (
+                operation.id !== operationId ||
+                typeof operation.is_completed !== "boolean" ||
+                !nonemptyString(operation.status)
+              ) {
+                throw fail("response");
+              }
+              if (operation.is_completed) {
+                stage = "waiting";
+                update(operation);
+                if (operation.status.toLowerCase() !== "completed") throw fail("operation");
+                break;
+              }
+              stage = "waiting";
+              if (observed) await pause();
+              const next = await request("GET", resourcePath("operations", operationId));
+              if (!next) throw fail("response");
+              operation = next;
+              observed = true;
+            }
+          }
+          stage = "observing";
+          lab = await readLab();
+          continue;
+        }
+        if (!candidate && !transitionalLabStates.includes(lab.state)) throw fail("policy");
+        stage = "waiting";
+        update();
+        await pause();
+        stage = "observing";
+        lab = await readLab();
+      }
+    } catch (error) {
+      if (error instanceof LabLifecycleError) throw error;
+      guard();
+      if (error instanceof ACTError) throw fail(error.code, error.status);
+      throw fail("aborted");
+    } finally {
+      this.#labWorkflows.delete(connection);
+      callerSignal?.removeEventListener("abort", cancel);
+    }
   }
 
   listTopologies(filters: TopologyFilters = {}, options: ListOptions = {}): Promise<ACTRecord[]> {

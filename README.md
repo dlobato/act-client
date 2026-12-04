@@ -318,6 +318,182 @@ Completion alone does not establish success.
 The extension owns VS Code views and credential storage.
 This package imports no VS Code modules.
 
+## Lab lifecycle policy
+
+`getLabActionAvailability(state, action)` evaluates an existing record without an HTTP request.
+Actions are `deploy`, `undeploy`, `start`, and `stop`, represented by the exported `LabAction` type.
+The result contains `status: "allowed"`, `"blocked"`, or `"unknown"`.
+Blocked and unknown results include a `reason`.
+The query preserves numeric state zero and does not convert strings into numbers.
+
+```ts
+import { getLabActionAvailability, type ACTRecord, type LabAction } from "@dlobato/act-client";
+
+export function availableAction(lab: ACTRecord, action: LabAction) {
+  return getLabActionAvailability(lab.state, action);
+}
+```
+
+| State                                        | Deploy  | Undeploy | Start   | Stop    |
+| -------------------------------------------- | ------- | -------- | ------- | ------- |
+| Ready                                        | Allowed | Unknown  | Blocked | Blocked |
+| Deployment Failed                            | Allowed | Unknown  | Blocked | Blocked |
+| Stopped                                      | Blocked | Allowed  | Allowed | Blocked |
+| Running                                      | Blocked | Allowed  | Blocked | Allowed |
+| Known transition                             | Blocked | Blocked  | Blocked | Blocked |
+| Other failure, missing, or unsupported state | Unknown | Unknown  | Unknown | Unknown |
+
+Known transitions are Pending, Stopping, Deploying, Undeploying, Rebooting, Starting, and Configuring.
+Failure states are Failed, Deployment Failed, and Node Quota Reached.
+This table defines application policy, which limits the actions that an application offers.
+An allowed result does not guarantee that ACT accepts an action.
+ACT remains the final authority, and the lab can change between a read and a write.
+
+Deployment Failed permits a separate explicit Deploy under the policy approved on December 4, 2026.
+Before that request, the caller must confirm that the referenced topology exists.
+The pure query evaluates only state and cannot establish topology existence or absence of allocated resources.
+This rule does not claim that ACT always removes resources after deployment failure.
+
+The pinned [actrac constants](https://github.com/Arista-ACT/actrac/blob/9992604a6e65b873e91cbedb84f9fd8298d1b092/actrac/constants.py#L37-L69) define state numbers.
+Its [lifecycle methods](https://github.com/Arista-ACT/actrac/blob/9992604a6e65b873e91cbedb84f9fd8298d1b092/actrac/api.py#L455-L501) define the four POST endpoints.
+Neither source defines a complete transition or failure cleanup contract.
+
+The healthy-state controls in [ACTuator revision 9d987f0](https://github.com/dlobato/actuator/tree/9d987f0eec70d31686f88b7796331f5e9ca3112a) inform the Ready, Stopped, and Running rules.
+Blocking concurrent transitions and refusing automatic recovery are application safety rules in this change.
+They are not upstream server guarantees.
+
+The actrac `OPERATIONS_VALID_STATES` list includes Ready for Undeploy, but it does not define initial-state acceptance or cleanup effects.
+It omits failed states.
+Undeploy from Ready and failure states remains unsupported by this shared policy and returns `unknown`.
+ACTuator currently offers Undeploy for Failed and Deployment Failed.
+The reviewed library revision permits explicit Deploy from Deployment Failed, without establishing failed-state cleanup support.
+Consumer adoption still requires cleanup evidence or a separate review of its changed failed-state controls.
+Offline tests do not establish server support.
+See the [evidence record](openspec/changes/add-lab-lifecycle-policy/evidence.md) for source details and acceptance limits.
+The [live follow-up](openspec/changes/add-lab-lifecycle-policy/live-evidence.md) observed failed Undeploy from Ready and successful Undeploy from Running.
+The server reported that Undeploy requires Stopped or Running.
+No live test reached numeric failure states, so their cleanup gate remains open.
+
+Direct `deployLab()`, `undeployLab()`, `startLab()`, and `stopLab()` retain their existing behavior.
+Each method sends one named mutation and preserves the response without eligibility reads or waits.
+
+### Bring a constrained lab to Running
+
+`ensureLabRunning(id, options)` acts on one exact lab with a captured owner and topology filename.
+Both `expectedUser` and `expectedTopologyDefinition` are required nonblank strings.
+Every lab observation must match all three values.
+Before each mutation, the workflow reads the lab again and uses its latest supported state.
+It never searches by name or creates a lab.
+
+From Ready, the workflow deploys once.
+From Stopped, it starts once.
+From Running, it returns the fresh record unchanged, including unknown fields.
+Deployment can reach Running directly, so Start occurs only when a later read reports Stopped.
+The workflow waits through known transitions and stale healthy states without repeating an action.
+Failure or unsupported states stop the workflow.
+This includes Deployment Failed at entry or after accepted work, even though the policy permits a separate explicit Deploy.
+It never stops, undeploys, deletes, retries a failed request, or submits cleanup.
+
+```ts
+import {
+  ACTClient,
+  LabLifecycleError,
+  type EnsureLabRunningOptions,
+  type LabLifecycleUpdate,
+} from "@dlobato/act-client";
+
+export async function runSelectedLab(
+  client: ACTClient,
+  id: string,
+  expectedUser: string,
+  expectedTopologyDefinition: string,
+  onUpdate: (update: LabLifecycleUpdate) => void,
+  signal: AbortSignal,
+) {
+  const options: EnsureLabRunningOptions = {
+    expectedUser,
+    expectedTopologyDefinition,
+    onUpdate,
+    signal,
+    waitTimeoutMs: 1_800_000,
+    pollIntervalMs: 10_000,
+    timeoutMs: 90_000,
+  };
+  try {
+    return await client.ensureLabRunning(id, options);
+  } catch (error) {
+    if (error instanceof LabLifecycleError) {
+      // Retain selected context rather than a raw response.
+      return {
+        code: error.code,
+        status: error.status,
+        outcome: error.submissionOutcome,
+        operationId: error.operationId,
+      };
+    }
+    throw error;
+  }
+}
+
+export function acceptedSubmission(update: LabLifecycleUpdate) {
+  if (!update.submitted) return undefined;
+  return { labId: update.labId, action: update.action, receipt: update.receipt };
+}
+```
+
+One elapsed-time deadline covers every request, operation wait, and delay.
+The total default is 1,800,000 milliseconds, with 10,000 milliseconds between incomplete observations.
+The client request timeout, normally 90,000 milliseconds, also applies within the remaining total time.
+All durations must be positive finite numbers.
+Caller cancellation, disconnect, or reconnect stops the workflow and discards late responses.
+It never sends a later workflow request with a replacement session.
+
+A response with `schema_type: "operation_resource"` requires a usable ID, boolean `is_completed`, and nonempty `status`.
+Every operation observation must match that exact ID.
+Only boolean completion with case-insensitive `Completed` permits the next stage.
+An empty or direct resource response starts fresh lab observation without inventing an operation ID.
+Only a fresh constrained Running record establishes workflow success.
+
+The optional synchronous `onUpdate` callback reports `deploying`, `starting`, `waiting`, and `running` stages.
+Updates include `labId`, usable numeric `state`, and `action` when applicable.
+After each successful lifecycle POST, one update includes `submitted: true`, the exact `labId`, and its `action`.
+This update arrives before operation polling or another lab read, subject to the existing cancellation, deadline, and connection safeguards.
+Its `receipt` is optional. HTTP 204 omits it without inventing an operation ID.
+Direct resource responses and operation receipts carry the same acceptance marker.
+Pre-submission progress, later operation observations, and the final Running update omit `submitted`.
+Failed POSTs produce no acceptance update. Deploy followed by Start produces one acceptance update for each action.
+Acceptance establishes neither operation success nor observed Running state.
+Operation receipts arrive with the marked update, followed by a terminal observation when available.
+Receipt fields are limited to usable `schema_type`, `id`, `status`, and `is_completed` values.
+Updates exclude raw results, device objects, and topology documents.
+Selected text fields can still contain user-supplied sensitive text.
+If the callback throws, the workflow stops without replay and excludes that exception from its error.
+
+Workflow failures raise `LabLifecycleError` with `code`, `labId`, `stage`, `operationId`, `submissionOutcome`, and optional readonly `status`.
+Codes retain sanitized `ACTError` categories and add `constraint`, `policy`, `operation`, and `observer`.
+The error preserves the original `ACTError.status`. Existing constructor calls remain compatible.
+The submission outcome is `none` before a write, `accepted` after a successful response, or `unknown` after an uncertain submitted request.
+Accepted means that the request returned successfully, not that the lab runs.
+Errors exclude raw bodies and causes.
+Invalid input raises `TypeError` before any request.
+
+Use `status` to identify authentication failure or HTTP rejection, and use `submissionOutcome` to assess submitted work.
+HTTP 401 identifies authentication failure, including an expired session. HTTP 409 identifies a rejected request.
+HTTP 503 identifies a server failure. Network failures have no HTTP status.
+A failed POST retains `unknown`, including explicit HTTP rejections. The added status does not change that existing outcome.
+
+| Failure                         | `code`    | `status`    | `submissionOutcome` |
+| ------------------------------- | --------- | ----------- | ------------------- |
+| Initial lab read returns 401    | `http`    | `401`       | `none`              |
+| Lifecycle POST returns 401      | `http`    | `401`       | `unknown`           |
+| Lifecycle POST returns 409      | `http`    | `409`       | `unknown`           |
+| Lifecycle POST returns 503      | `http`    | `503`       | `unknown`           |
+| Lifecycle POST loses connection | `network` | `undefined` | `unknown`           |
+| Operation poll returns 401      | `http`    | `401`       | `accepted`          |
+
+Cancellation cannot undo accepted ACT work.
+After a submitted request stops, inspect the retained receipt and the exact lab before another action.
+
 ## Requests and errors
 
 Each asynchronous method accepts request parameters through its final argument.
@@ -328,7 +504,7 @@ Timeouts must be positive finite numbers.
 
 The client rejects redirects and sends each mutation at most once.
 It does not retry requests.
-Only an explicit `waitForOperation` call polls operation status.
+Explicit `waitForOperation` and `ensureLabRunning` calls poll operation status.
 That method accepts `waitTimeoutMs` for the total wait and `pollIntervalMs` for the delay between incomplete responses.
 Their defaults are 1,800,000 and 10,000 milliseconds respectively.
 Both values must be positive finite numbers.
