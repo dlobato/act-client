@@ -178,3 +178,10 @@ Direct mutations still send one request, and the explicit operation wait retains
 
 `package.json`, `package-lock.json`, `.github/`, and `openspec/specs/` have no changes from the baseline.
 The refactor adds no dependency, API behavior, release change, or live ACT test.
+
+## npm 10 archive compatibility
+
+The first CI run passed on Node.js 24 but exposed an npm 10 difference on Node.js 22.12.0.
+Despite `--ignore-scripts`, npm 10 runs the `prepare` hook and places its output before the archive JSON.
+The archive test now reads the JSON array after that output.
+A local Node.js 22.14.0 trial with npm 10 and `HUSKY=0` reproduced the hook output and passed after the fix.

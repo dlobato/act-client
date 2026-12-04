@@ -14,7 +14,9 @@ test("the installed archive supplies runtime exports, declarations, and CLI with
   const run = (command, args, directory = cwd) =>
     execFileSync(command, args, { cwd: directory, encoding: "utf8", timeout: 60_000 });
   try {
-    const [archive] = JSON.parse(run(npm, ["pack", "--ignore-scripts", "--json", "--pack-destination", cwd], root));
+    const packed = run(npm, ["pack", "--ignore-scripts", "--json", "--pack-destination", cwd], root);
+    // npm 10 can prepend prepare output even with --ignore-scripts.
+    const [archive] = JSON.parse(packed.slice(packed.indexOf("[\n")));
     assert.ok(archive.files.some(({ path }) => path === "dist/index.d.ts"));
     for (const { path } of archive.files) {
       assert.ok(
