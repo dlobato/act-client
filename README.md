@@ -369,8 +369,8 @@ ACTuator currently offers Undeploy for Failed and Deployment Failed.
 The reviewed library revision permits explicit Deploy from Deployment Failed, without establishing failed-state cleanup support.
 Consumer adoption still requires cleanup evidence or a separate review of its changed failed-state controls.
 Offline tests do not establish server support.
-See the [evidence record](openspec/changes/add-lab-lifecycle-policy/evidence.md) for source details and acceptance limits.
-The [live follow-up](openspec/changes/add-lab-lifecycle-policy/live-evidence.md) observed failed Undeploy from Ready and successful Undeploy from Running.
+See the [evidence record](openspec/changes/archive/2026-12-04-add-lab-lifecycle-policy/evidence.md) for source details and acceptance limits.
+The [live follow-up](openspec/changes/archive/2026-12-04-add-lab-lifecycle-policy/live-evidence.md) observed failed Undeploy from Ready and successful Undeploy from Running.
 The server reported that Undeploy requires Stopped or Running.
 No live test reached numeric failure states, so their cleanup gate remains open.
 
@@ -656,7 +656,7 @@ npm version patch --no-git-tag-version
 ```
 
 Commit those files and merge the change and publish workflow into `main`.
-Create and publish a GitHub release from that commit with the matching tag, such as `v0.2.0`.
+Create and publish a GitHub release from that commit with the matching tag, such as `v0.3.0`.
 Leave the prerelease option disabled.
 Inspect the Stage npm release workflow result.
 A successful run stages the package and leaves public publication pending approval.
