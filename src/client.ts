@@ -14,6 +14,7 @@ import type {
   CreateLabRequest,
   UpdateLabRequest,
   CreateTopologyRequest,
+  UpdateTopologyRequest,
   EnsureLabRunningOptions,
 } from "./types.js";
 import { ACTError } from "./errors.js";
@@ -168,6 +169,16 @@ export class ACTClient {
     const description = input.description === undefined ? "" : input.description;
     if (typeof description !== "string") throw new TypeError("The topology description must be a string");
     return this.#request("POST", "/topologies", options, { name: input.name, description, file: input.file });
+  }
+
+  async updateTopology(
+    id: string,
+    input: UpdateTopologyRequest,
+    options: RequestOptions = {},
+  ): Promise<ACTRecord | undefined> {
+    const path = resourcePath("topologies", id);
+    if (!isRecord(input) || !isRecord(input.file)) throw new TypeError("A topology document object is required");
+    return this.#request("PATCH", path, options, { file: input.file });
   }
 
   async deleteTopology(id: string, options: RequestOptions = {}): Promise<ACTRecord | undefined> {

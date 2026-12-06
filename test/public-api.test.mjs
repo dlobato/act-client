@@ -11,6 +11,7 @@ test("the package retains its complete public runtime exports and client methods
     "LAB_STATES",
     "LabLifecycleError",
     "getLabActionAvailability",
+    "getTopologyValidationFailure",
   ]);
   assert.deepEqual(Object.getOwnPropertyNames(api.ACTClient.prototype), [
     "constructor",
@@ -29,6 +30,7 @@ test("the package retains its complete public runtime exports and client methods
     "listTopologies",
     "getTopology",
     "createTopology",
+    "updateTopology",
     "deleteTopology",
     "getOperation",
     "waitForOperation",

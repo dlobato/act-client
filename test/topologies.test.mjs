@@ -91,6 +91,67 @@ test("invalid topology mutations fail before requests", async () => {
   assert.equal(calls.length, 1);
 });
 
+test("topology updates send only file once and preserve document values and returned fields", async () => {
+  const file = { nodes: [{ name: "second" }, { name: "first" }], future: { value: false, empty: null } };
+  const operation = { id: "op-one", status: "Pending", is_completed: false, future: { retained: true } };
+  const record = { id: "topology/one", topology: file, version: 2 };
+  const { client, calls } = recordingClient([
+    json({ token }),
+    json(operation),
+    json(record),
+    new Response(null, { status: 204 }),
+  ]);
+  await client.connect();
+  assert.deepEqual(
+    await client.updateTopology("topology/one", { file, name: "ignored", diagram: "ignored" }),
+    operation,
+  );
+  assert.deepEqual(await client.updateTopology("topology/one", { file: {} }), record);
+  assert.equal(await client.updateTopology("topology/one", { file: { nodes: [] } }), undefined);
+  assert.deepEqual(
+    calls.slice(1).map(({ method, url, body }) => [method, url.pathname, JSON.parse(body)]),
+    [
+      ["PATCH", "/rest/v1/topologies/topology%2Fone", { file }],
+      ["PATCH", "/rest/v1/topologies/topology%2Fone", { file: {} }],
+      ["PATCH", "/rest/v1/topologies/topology%2Fone", { file: { nodes: [] } }],
+    ],
+  );
+});
+
+test("topology updates reject invalid IDs and document shapes before any request", async () => {
+  const { client, calls } = recordingClient([json({ token })]);
+  await client.connect();
+  for (const id of ["", " ", ".", "..", null, 1]) {
+    await assert.rejects(client.updateTopology(id, { file: {} }), TypeError);
+  }
+  for (const input of [undefined, null, [], {}, ...[null, [], "nodes: []", 1, false].map((file) => ({ file }))]) {
+    await assert.rejects(client.updateTopology("one", input), TypeError);
+  }
+  assert.equal(calls.length, 1);
+});
+
+test("topology update failures and cancellation never repeat the mutation", async () => {
+  const { client, calls } = recordingClient([json({ token }), json({}, 409)]);
+  await client.connect();
+  await assert.rejects(
+    client.updateTopology("one", { file: {} }, { signal: AbortSignal.abort() }),
+    expectError("aborted"),
+  );
+  await assert.rejects(client.updateTopology("one", { file: {} }), expectError("http", 409));
+  assert.equal(calls.length, 2);
+  for (const aborted of [false, true]) {
+    const controller = new AbortController();
+    const timed = recordingClient([json({ token }), () => new Promise(() => {})]);
+    await timed.client.connect();
+    const pending = timed.client.updateTopology("one", { file: {} }, { timeoutMs: 20, signal: controller.signal });
+    const rejected = assert.rejects(pending, expectError(aborted ? "aborted" : "timeout"));
+    if (aborted) controller.abort();
+    await rejected;
+    assert.equal(timed.calls.length, 2);
+    assert.equal(timed.calls[1].signal.aborted, true);
+  }
+});
+
 test("topology cancellation and HTTP failures never repeat mutations", async () => {
   const { client, calls } = recordingClient([json({ token }), json({}, 409)]);
   await client.connect();

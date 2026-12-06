@@ -59,6 +59,22 @@ export interface CreateTopologyRequest {
   description?: string;
 }
 
+export interface UpdateTopologyRequest {
+  file: ACTRecord;
+}
+
+export interface TopologyValidationFailure extends ACTRecord {
+  schema_type: "error";
+  operation: "validate_topology_definition";
+  error: string;
+}
+
+export interface ACTValidationIssue {
+  readonly loc: readonly (string | number)[];
+  readonly msg: string;
+  readonly type: string;
+}
+
 export type LabAction = "deploy" | "undeploy" | "start" | "stop";
 export type LabActionAvailability = { status: "allowed" } | { status: "blocked" | "unknown"; reason: string };
 
