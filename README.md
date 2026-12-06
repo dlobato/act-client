@@ -9,12 +9,21 @@ See the [changelog](CHANGELOG.md) for release notes.
 ## Install
 
 Use Node.js 22.12.0 or later.
-The commands below require a published version on npm.
-In your application directory, install the library from the public registry:
+To use a published npm version, install the library in your application directory:
 
 ```sh
 npm install @dlobato/act-client --registry=https://registry.npmjs.org/
 ```
+
+To use GitHub `main` without an npm release, run:
+
+```sh
+npm install github:dlobato/act-client#main
+```
+
+The Git installation requires Git and enabled npm lifecycle scripts.
+npm installs the build tools and runs `prepare` to build the JavaScript and TypeScript declarations.
+The `main` branch changes over time. Use a commit hash instead of `main` to select a fixed revision.
 
 The package uses ECMAScript modules and includes TypeScript declarations.
 Use `import` from an ECMAScript module, such as a `.mjs` file.
@@ -735,7 +744,7 @@ node dist/cli.js --help
 node dist/cli.js labs create --help
 ```
 
-`npm ci` installs the development tools and activates the Husky pre-commit hook.
+`npm ci` installs the development tools and runs `prepare` to activate Husky and build the package.
 A pre-commit hook runs commands before Git creates a commit.
 The hook uses lint-staged to run ESLint fixes and Prettier on staged files.
 Staged files are the files selected for a commit.
@@ -763,9 +772,11 @@ The formatter excludes generated output, local agent files, credential files, an
 Tests use synthetic responses and require no ACT credentials.
 The test suite also compiles the TypeScript examples in this README.
 Public API tests compile a consumer that imports every public type and calls every client method.
-The package test installs an archive in a temporary directory and exercises its declarations, root import, and executable.
+Package tests install an npm archive and a clean Git snapshot in temporary directories.
+Both installations exercise the declarations, public runtime exports, and executable, including `updateTopology` and `getTopologyValidationFailure`.
+The Git test creates an isolated repository from the current source and build inputs without `dist/` or `node_modules/`.
 It also makes sure that internal module imports remain unavailable through the package export map.
-The archive installation uses the npm cache populated by `npm ci` and requires no network access.
+Both installations use the npm cache populated by `npm ci` and require no network access.
 
 GitHub Actions runs `npm ci` and `npm run check` for pull requests to `main` and every push to `main`.
 The workflow uses Node.js 22.12.0 and Node.js 24.
@@ -870,7 +881,8 @@ npm pack --dry-run
 
 The package preview must contain only `LICENSE`, `README.md`, `package.json`, and compiled files under `dist/`.
 Keep credentials, environment files, and development files out of the package.
-The `prepack` script builds the package before `npm pack` and `npm publish`.
+The `prepare` script activates Husky and builds the package before `npm pack` and `npm publish`.
+The same script builds Git dependencies before npm installs them.
 
 Authenticate with npm, then publish:
 
