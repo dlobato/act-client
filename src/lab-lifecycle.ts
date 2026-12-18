@@ -1,6 +1,6 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { ACTError, LabLifecycleError } from "./errors.js";
 import { LAB_STATES, getLabActionAvailability, transitionalLabStates } from "./lab-policy.js";
+import { pausePoll, waitBudget } from "./polling.js";
 import type {
   ACTRecord,
   EnsureLabRunningOptions,
@@ -11,7 +11,7 @@ import type {
   LabOperationReceipt,
   RequestOptions,
 } from "./types.js";
-import { nonemptyString, resourcePath, timeoutValue } from "./validation.js";
+import { nonemptyString, resourcePath } from "./validation.js";
 
 interface LabWorkflowSession {
   connection: AbortController;
@@ -32,16 +32,13 @@ export async function ensureLabRunning(
   if (!nonemptyString(expectedUser) || !nonemptyString(expectedTopologyDefinition)) {
     throw new TypeError("An expected owner and topology definition are required");
   }
-  const waitTimeoutMs = timeoutValue(options.waitTimeoutMs === undefined ? 1_800_000 : options.waitTimeoutMs);
-  const pollIntervalMs = timeoutValue(options.pollIntervalMs === undefined ? 10_000 : options.pollIntervalMs);
-  const requestTimeoutMs = timeoutValue(options.timeoutMs === undefined ? defaultTimeoutMs : options.timeoutMs);
+  const budget = waitBudget(options, defaultTimeoutMs);
+  const { remaining } = budget;
   const session = createSession();
   const connection = session.connection;
   const signal = connection.signal;
   const callerSignal = options.signal;
   const cancel = () => connection.abort();
-  const started = performance.now();
-  const remaining = () => waitTimeoutMs - (performance.now() - started);
   let stage: LabLifecycleStage = "observing";
   let submissionOutcome: LabSubmissionOutcome = "none";
   let operationId: string | undefined;
@@ -60,7 +57,7 @@ export async function ensureLabRunning(
     if (method === "POST") submissionOutcome = "unknown";
     const record = await session.request(method, target, {
       signal,
-      timeoutMs: Math.min(requestTimeoutMs, remaining()),
+      timeoutMs: Math.min(budget.requestTimeoutMs, remaining()),
     });
     guard();
     if (method === "POST") submissionOutcome = "accepted";
@@ -97,13 +94,7 @@ export async function ensureLabRunning(
     guard();
   };
   const pause = async () => {
-    const nextPoll = performance.now() + pollIntervalMs;
-    while (performance.now() < nextPoll) {
-      guard();
-      await delay(Math.max(1, Math.min(nextPoll - performance.now(), remaining(), 2_147_483_647)), undefined, {
-        signal,
-      });
-    }
+    await pausePoll(budget, signal, guard);
     guard();
   };
   session.register();

@@ -1,5 +1,6 @@
 import { ACTError } from "./errors.js";
 import { readHTTPValidationDetails } from "./http-validation.js";
+import { MAX_TIMER_MS } from "./polling.js";
 import type { ACTRecord, RequestOptions } from "./types.js";
 import { isRecord, timeoutValue } from "./validation.js";
 
@@ -26,11 +27,10 @@ export async function request(
     onAbort = () => reject(abortError());
     signal.addEventListener("abort", onAbort, { once: true });
   });
-  // Node timers accept at most 2^31 - 1 milliseconds per interval.
   let remaining = timeoutMs;
   let timer: ReturnType<typeof setTimeout>;
   const scheduleTimeout = () => {
-    const interval = Math.min(remaining, 2_147_483_647);
+    const interval = Math.min(remaining, MAX_TIMER_MS);
     timer = setTimeout(() => {
       remaining -= interval;
       if (remaining > 0) scheduleTimeout();
