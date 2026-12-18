@@ -26,28 +26,53 @@ export const transitionalLabStates: readonly unknown[] = [
   LAB_STATES.CONFIGURING,
 ];
 
+interface SettledPolicy {
+  /** Why any action not listed in `except` is blocked. */
+  blocked: string;
+  except: Partial<Record<LabAction, LabActionAvailability>>;
+}
+
+const allowed = { status: "allowed" } as const;
+
+// Settled states with a known recovery policy; every other non-transitional state is unsupported.
+const settledPolicies = new Map<unknown, SettledPolicy>([
+  [
+    LAB_STATES.READY,
+    {
+      blocked: "Deploy the lab first.",
+      except: {
+        deploy: allowed,
+        undeploy: { status: "unknown", reason: "Undeploy from Ready lacks cleanup evidence." },
+      },
+    },
+  ],
+  [
+    LAB_STATES.DEPLOYMENT_FAILED,
+    {
+      blocked: "Deploy the lab again after you confirm that its topology exists.",
+      except: {
+        deploy: allowed,
+        undeploy: { status: "unknown", reason: "Cleanup after a failed deployment is unsupported." },
+      },
+    },
+  ],
+  [
+    LAB_STATES.STOPPED,
+    { blocked: "The lab is already deployed and stopped.", except: { start: allowed, undeploy: allowed } },
+  ],
+  [
+    LAB_STATES.RUNNING,
+    { blocked: "The lab is already deployed and running.", except: { stop: allowed, undeploy: allowed } },
+  ],
+]);
+
 export function getLabActionAvailability(state: unknown, action: LabAction): LabActionAvailability {
   if (transitionalLabStates.includes(state)) {
     return { status: "blocked", reason: "Wait for the current lab transition to finish." };
   }
-  if (state === LAB_STATES.READY) {
-    if (action === "deploy") return { status: "allowed" };
-    if (action === "undeploy") return { status: "unknown", reason: "Undeploy from Ready lacks cleanup evidence." };
-    return { status: "blocked", reason: "Deploy the lab first." };
-  }
-  if (state === LAB_STATES.DEPLOYMENT_FAILED) {
-    if (action === "deploy") return { status: "allowed" };
-    if (action === "undeploy")
-      return { status: "unknown", reason: "Cleanup after a failed deployment is unsupported." };
-    return { status: "blocked", reason: "Deploy the lab again after you confirm that its topology exists." };
-  }
-  if (state === LAB_STATES.STOPPED) {
-    if (action === "start" || action === "undeploy") return { status: "allowed" };
-    return { status: "blocked", reason: "The lab is already deployed and stopped." };
-  }
-  if (state === LAB_STATES.RUNNING) {
-    if (action === "stop" || action === "undeploy") return { status: "allowed" };
-    return { status: "blocked", reason: "The lab is already deployed and running." };
-  }
-  return { status: "unknown", reason: "The lab state or its recovery policy is unsupported." };
+  const policy = settledPolicies.get(state);
+  if (!policy) return { status: "unknown", reason: "The lab state or its recovery policy is unsupported." };
+  // hasOwn keeps inherited names such as "toString" from matching; copies keep callers from editing the table.
+  const exception = Object.hasOwn(policy.except, action) ? policy.except[action] : undefined;
+  return exception ? { ...exception } : { status: "blocked", reason: policy.blocked };
 }

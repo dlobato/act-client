@@ -62,6 +62,15 @@ test("eligibility covers every state and action without requests or coercion", (
   for (const state of [undefined, null, false, true, "0", "4", "10", "RUNNING", {}, [], NaN, Infinity, -1, 13, 2.5]) {
     for (const action of actions) assert.equal(getLabActionAvailability(state, action).status, "unknown");
   }
+  for (const action of ["toString", "__proto__", "restart"]) {
+    assert.deepEqual(getLabActionAvailability(S.RUNNING, action), {
+      status: "blocked",
+      reason: "The lab is already deployed and running.",
+    });
+  }
+  const first = getLabActionAvailability(S.RUNNING, "stop");
+  first.status = "blocked";
+  assert.equal(getLabActionAvailability(S.RUNNING, "stop").status, "allowed");
 });
 
 test("direct lifecycle methods preserve empty, resource, and operation responses with one request", async () => {
