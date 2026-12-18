@@ -2,6 +2,13 @@ import { ensureLabRunning } from "./lab-lifecycle.js";
 import { waitForOperation } from "./operation-wait.js";
 import { list } from "./pagination.js";
 import { request } from "./request.js";
+
+/** What a request carries besides its method, path, and options. The session token is used unless one is given. */
+interface RequestContent {
+  body?: ACTRecord | undefined;
+  query?: URLSearchParams | undefined;
+  token?: string | null | undefined;
+}
 import type {
   ACTRecord,
   RequestOptions,
@@ -41,7 +48,7 @@ export class ACTClient {
     const version = ++this.#sessionVersion;
     for (const workflow of this.#labWorkflows) workflow.abort();
     this.#token = undefined;
-    const data = await this.#request("POST", "/auth/login", options, { api_key: this.#apiKey }, undefined, null);
+    const data = await this.#request("POST", "/auth/login", options, { body: { api_key: this.#apiKey }, token: null });
     if (version !== this.#sessionVersion) throw new ACTError("session", "POST", "/auth/login");
     if (!data || !nonemptyString(data.token)) throw new ACTError("response", "POST", "/auth/login");
     this.#token = data.token;
@@ -56,7 +63,7 @@ export class ACTClient {
     this.#token = undefined;
     ++this.#sessionVersion;
     for (const workflow of this.#labWorkflows) workflow.abort();
-    await this.#request("POST", "/auth/logout", options, undefined, undefined, token);
+    await this.#request("POST", "/auth/logout", options, { token });
   }
 
   listLabs(filters: LabFilters = {}, options: ListOptions = {}): Promise<ACTRecord[]> {
@@ -83,9 +90,11 @@ export class ACTClient {
     const description = input.description === undefined ? "" : input.description;
     if (typeof description !== "string") throw new TypeError("The lab description must be a string");
     return this.#request("POST", "/labs", options, {
-      name: input.name,
-      description,
-      topology_definition: input.topology_definition,
+      body: {
+        name: input.name,
+        description,
+        topology_definition: input.topology_definition,
+      },
     });
   }
 
@@ -101,7 +110,7 @@ export class ACTClient {
       body.description = input.description;
     }
     if (Object.keys(body).length === 0) throw new TypeError("A lab update requires a name or description");
-    return this.#request("PATCH", path, options, body);
+    return this.#request("PATCH", path, options, { body });
   }
 
   async deleteLab(id: string, options: RequestOptions = {}): Promise<ACTRecord | undefined> {
@@ -132,8 +141,7 @@ export class ACTClient {
       return {
         connection,
         isCurrent: () => version === this.#sessionVersion && token !== undefined,
-        request: (method, path, requestOptions) =>
-          this.#request(method, path, requestOptions, undefined, undefined, token),
+        request: (method, path, requestOptions) => this.#request(method, path, requestOptions, { token }),
         register: () => {
           this.#labWorkflows.add(connection);
         },
@@ -168,7 +176,9 @@ export class ACTClient {
     }
     const description = input.description === undefined ? "" : input.description;
     if (typeof description !== "string") throw new TypeError("The topology description must be a string");
-    return this.#request("POST", "/topologies", options, { name: input.name, description, file: input.file });
+    return this.#request("POST", "/topologies", options, {
+      body: { name: input.name, description, file: input.file },
+    });
   }
 
   async updateTopology(
@@ -178,7 +188,7 @@ export class ACTClient {
   ): Promise<ACTRecord | undefined> {
     const path = resourcePath("topologies", id);
     if (!isRecord(input) || !isRecord(input.file)) throw new TypeError("A topology document object is required");
-    return this.#request("PATCH", path, options, { file: input.file });
+    return this.#request("PATCH", path, options, { body: { file: input.file } });
   }
 
   async deleteTopology(id: string, options: RequestOptions = {}): Promise<ACTRecord | undefined> {
@@ -196,27 +206,18 @@ export class ACTClient {
   }
 
   async #list(path: string, filters: ACTRecord, options: ListOptions): Promise<ACTRecord[]> {
-    return list(path, filters, options, (query) => this.#request("GET", path, options, undefined, query));
+    return list(path, filters, options, (query) => this.#request("GET", path, options, { query }));
   }
 
   async #request(
     method: string,
     path: string,
     options: RequestOptions,
-    body?: ACTRecord,
-    query?: URLSearchParams,
-    token: string | null | undefined = this.#token,
+    { body, query, token = this.#token }: RequestContent = {},
   ): Promise<ACTRecord | undefined> {
     return request(
-      this.#baseUrl,
-      (input, init) => this.#fetch(input, init),
-      this.#timeoutMs,
-      token,
-      method,
-      path,
-      options,
-      body,
-      query,
+      { baseUrl: this.#baseUrl, fetch: (input, init) => this.#fetch(input, init), defaultTimeoutMs: this.#timeoutMs },
+      { method, path, options, token, body, query },
     );
   }
 }

@@ -4,17 +4,26 @@ import { MAX_TIMER_MS } from "./polling.js";
 import type { ACTRecord, RequestOptions } from "./types.js";
 import { isRecord, timeoutValue } from "./validation.js";
 
-export async function request(
-  baseUrl: string,
-  fetch: typeof globalThis.fetch,
-  defaultTimeoutMs: number,
-  token: string | null | undefined,
-  method: string,
-  path: string,
-  options: RequestOptions,
-  body?: ACTRecord,
-  query?: URLSearchParams,
-): Promise<ACTRecord | undefined> {
+/** Settings shared by every request of one client. */
+export interface Transport {
+  baseUrl: string;
+  fetch: typeof globalThis.fetch;
+  defaultTimeoutMs: number;
+}
+
+/** One ACT request. A null token sends no Authorization header; an undefined one means there is no session. */
+export interface ACTCall {
+  method: string;
+  path: string;
+  options: RequestOptions;
+  token: string | null | undefined;
+  body?: ACTRecord | undefined;
+  query?: URLSearchParams | undefined;
+}
+
+export async function request(transport: Transport, call: ACTCall): Promise<ACTRecord | undefined> {
+  const { baseUrl, fetch, defaultTimeoutMs } = transport;
+  const { method, path, options, token, body, query } = call;
   const timeoutMs = timeoutValue(options.timeoutMs === undefined ? defaultTimeoutMs : options.timeoutMs);
   if (token === undefined) throw new ACTError("session", method, path);
   const timeout = new AbortController();
