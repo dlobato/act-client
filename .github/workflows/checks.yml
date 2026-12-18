@@ -29,4 +29,16 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      - run: npm run check
+      # The steps of `npm run check`, one per step so a failure names its check.
+      - name: Lint
+        run: npm run lint
+      - name: Complexity and SonarJS
+        run: npm run complexity
+      - name: Formatting
+        run: npm run format:check
+      - name: Types
+        run: npm run typecheck
+      - name: Build and tests
+        run: npm test
+      - name: OpenSpec
+        run: npm run spec:check

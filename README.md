@@ -780,7 +780,8 @@ The Git test creates an isolated repository from the current source and build in
 It also makes sure that internal module imports remain unavailable through the package export map.
 Both installations use the npm cache populated by `npm ci` and require no network access.
 
-GitHub Actions runs `npm ci` and `npm run check` for pull requests to `main` and every push to `main`.
+GitHub Actions runs `npm ci` and then each step of `npm run check` as a named step for pull requests to `main` and every push to `main`.
+A test keeps those steps in line with the `check` script.
 The workflow uses Node.js 22.12.0 and Node.js 24.
 It needs no ACT credentials or repository secrets.
 Requiring successful results before a merge needs separate GitHub branch protection rules.
