@@ -11,16 +11,24 @@ const sonarWarnings = Object.fromEntries(
 );
 
 // Readability report for `npm run complexity`. Warnings only; the refactor target, not yet a lint gate.
-export default defineConfig(base, {
-  files: ["src/**/*.ts"],
-  plugins: { sonarjs },
-  rules: {
-    ...sonarWarnings,
-    "sonarjs/cognitive-complexity": ["warn", 15],
-    complexity: ["warn", 15],
-    "max-lines-per-function": ["warn", { max: 60, skipBlankLines: true, skipComments: true }],
-    "max-lines": ["warn", { max: 400, skipBlankLines: true, skipComments: true }],
-    "max-depth": ["warn", 4],
-    "max-params": ["warn", 4],
+export default defineConfig(
+  base,
+  {
+    files: ["src/**/*.ts"],
+    plugins: { sonarjs },
+    rules: {
+      ...sonarWarnings,
+      "sonarjs/cognitive-complexity": ["warn", 15],
+      complexity: ["warn", 15],
+      "max-lines-per-function": ["warn", { max: 60, skipBlankLines: true, skipComments: true }],
+      "max-lines": ["warn", { max: 400, skipBlankLines: true, skipComments: true }],
+      "max-depth": ["warn", 4],
+      "max-params": ["warn", 4],
+    },
   },
-});
+  {
+    // ACTError and LabLifecycleError are public; changing their positional constructors would break callers.
+    files: ["src/errors.ts"],
+    rules: { "max-params": "off" },
+  },
+);
