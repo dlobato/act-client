@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import test from "node:test";
 import { getLabActionAvailability, LabLifecycleError, LAB_STATES as S } from "../dist/index.js";
+import { ensureLabRunning } from "../dist/lab-lifecycle.js";
 import { apiKey, token, json, recordingClient } from "./helpers.mjs";
 
 const constraints = { expectedUser: "owner", expectedTopologyDefinition: "campus.yaml", pollIntervalMs: 1 };
@@ -674,4 +675,27 @@ test("successful workflows release their cancellation lifetime", async () => {
   controller.abort();
   assert.equal(calls[1].signal.aborted, false);
   assert.deepEqual(getEventListeners(controller.signal, "abort"), []);
+});
+
+test("unexpected workflow failures stop without exposing their cause and release the session", async () => {
+  let released = false;
+  await assert.rejects(
+    ensureLabRunning("lab/one", constraints, 1000, () => ({
+      connection: new AbortController(),
+      isCurrent: () => true,
+      request: async () => {
+        throw new Error("synthetic-internal-secret");
+      },
+      register: () => {},
+      release: () => {
+        released = true;
+      },
+    })),
+    (error) => {
+      outcome("aborted")(error);
+      assert.doesNotMatch(String(error), /synthetic-internal-secret/u);
+      return true;
+    },
+  );
+  assert.equal(released, true);
 });
