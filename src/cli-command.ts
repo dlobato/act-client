@@ -8,6 +8,7 @@ import { ACTClient } from "./client.js";
 import { ACTError } from "./errors.js";
 import { LAB_STATES } from "./lab-policy.js";
 import type { ACTRecord } from "./types.js";
+import { isRecord } from "./validation.js";
 import { type Field, labFields, operationFields, render, select, terminal, topologyFields } from "./cli-output.js";
 
 interface CLIOptions {
@@ -40,10 +41,6 @@ class CLIError extends Error {
   ) {
     super(message);
   }
-}
-
-function isRecord(value: unknown): value is ACTRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function devices(lab: ACTRecord | undefined): ACTRecord[] {
