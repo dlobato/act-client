@@ -757,18 +757,18 @@ EditorConfig gives supported editors the same whitespace defaults as Prettier.
 
 Run these commands from the package directory:
 
-| Command                | Purpose                                                                                 |
-| ---------------------- | --------------------------------------------------------------------------------------- |
-| `npm run check`        | Run lint, format analysis, types, offline tests, build, and strict OpenSpec validation. |
-| `npm run lint`         | Analyze TypeScript, JavaScript tests, and tool configuration with ESLint.               |
-| `npm run lint:fix`     | Apply available ESLint fixes.                                                           |
-| `npm run complexity`   | Report SonarJS, complexity, and size warnings in `src/`; not part of `check`.           |
-| `npm run format`       | Format supported files with Prettier.                                                   |
-| `npm run format:check` | Report formatting differences without editing files.                                    |
-| `npm run typecheck`    | Analyze source types without generating output.                                         |
-| `npm test`             | Build the package and run the offline tests.                                            |
-| `npm run build`        | Generate JavaScript and declarations in `dist/`.                                        |
-| `npm run spec:check`   | Run strict OpenSpec validation.                                                         |
+| Command                | Purpose                                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------- |
+| `npm run check`        | Run lint, complexity, format analysis, types, offline tests, build, and strict OpenSpec validation. |
+| `npm run lint`         | Analyze TypeScript, JavaScript tests, and tool configuration with ESLint.                           |
+| `npm run lint:fix`     | Apply available ESLint fixes.                                                                       |
+| `npm run complexity`   | Fail on any SonarJS, complexity, or size warning in `src/`.                                         |
+| `npm run format`       | Format supported files with Prettier.                                                               |
+| `npm run format:check` | Report formatting differences without editing files.                                                |
+| `npm run typecheck`    | Analyze source types without generating output.                                                     |
+| `npm test`             | Build the package and run the offline tests.                                                        |
+| `npm run build`        | Generate JavaScript and declarations in `dist/`.                                                    |
+| `npm run spec:check`   | Run strict OpenSpec validation.                                                                     |
 
 The formatter excludes generated output, local agent files, credential files, and the dependency lockfile.
 Tests use synthetic responses and require no ACT credentials.

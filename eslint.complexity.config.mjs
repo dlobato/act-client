@@ -2,7 +2,7 @@ import { defineConfig } from "eslint/config";
 import sonarjs from "eslint-plugin-sonarjs";
 import base from "./eslint.config.mjs";
 
-// SonarJS's recommended rules, downgraded from error to warn so the report never fails the run.
+// SonarJS's recommended rules as warnings, like the limits below; `--max-warnings=0` makes any of them fail the run.
 const sonarWarnings = Object.fromEntries(
   Object.entries(sonarjs.configs.recommended.rules).map(([rule, setting]) => {
     const [level, ...options] = Array.isArray(setting) ? setting : [setting];
@@ -10,7 +10,7 @@ const sonarWarnings = Object.fromEntries(
   }),
 );
 
-// Readability report for `npm run complexity`. Warnings only; the refactor target, not yet a lint gate.
+// Readability gate for `npm run complexity`, which `npm run check` runs.
 export default defineConfig(
   base,
   {
