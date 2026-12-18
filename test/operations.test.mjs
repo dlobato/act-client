@@ -118,6 +118,13 @@ test("wait cancellation covers active requests and polling delays", async () => 
   }
 });
 
+test("an already cancelled wait sends no operation request", async () => {
+  const { client, calls } = recordingClient([json({ token })]);
+  await client.connect();
+  await assert.rejects(client.waitForOperation("one", { signal: AbortSignal.abort() }), expectError("aborted"));
+  assert.equal(calls.length, 1);
+});
+
 test("waits honor a shorter per-request timeout", async () => {
   const { client, calls } = recordingClient([json({ token }), () => new Promise(() => {})]);
   await client.connect();

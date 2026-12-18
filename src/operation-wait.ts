@@ -1,7 +1,7 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { ACTError } from "./errors.js";
-import type { ACTRecord, RequestOptions, WaitForOperationOptions } from "./types.js";
-import { nonemptyString, resourcePath, timeoutValue } from "./validation.js";
+import { pausePoll, waitBudget } from "./polling.js";
+import type { ACTErrorCode, ACTRecord, RequestOptions, WaitForOperationOptions } from "./types.js";
+import { nonemptyString, resourcePath } from "./validation.js";
 
 export async function waitForOperation(
   id: string,
@@ -10,34 +10,28 @@ export async function waitForOperation(
   getOperation: (id: string, options: RequestOptions) => Promise<ACTRecord | undefined>,
 ): Promise<ACTRecord> {
   const path = resourcePath("operations", id);
-  const waitTimeoutMs = timeoutValue(options.waitTimeoutMs === undefined ? 1_800_000 : options.waitTimeoutMs);
-  const pollIntervalMs = timeoutValue(options.pollIntervalMs === undefined ? 10_000 : options.pollIntervalMs);
-  const requestTimeoutMs = timeoutValue(options.timeoutMs === undefined ? defaultTimeoutMs : options.timeoutMs);
-  const started = performance.now();
-  const remaining = () => waitTimeoutMs - (performance.now() - started);
+  const budget = waitBudget(options, defaultTimeoutMs);
+  const fail = (code: ACTErrorCode) => new ACTError(code, "GET", path);
+  const checkTime = () => {
+    if (budget.remaining() <= 0) throw fail("timeout");
+  };
   while (true) {
-    if (options.signal?.aborted) throw new ACTError("aborted", "GET", path);
-    const remainingMs = remaining();
-    if (remainingMs <= 0) throw new ACTError("timeout", "GET", path);
+    if (options.signal?.aborted) throw fail("aborted");
+    const remainingMs = budget.remaining();
+    if (remainingMs <= 0) throw fail("timeout");
     const operation = await getOperation(id, {
       ...options,
-      timeoutMs: Math.min(requestTimeoutMs, remainingMs),
+      timeoutMs: Math.min(budget.requestTimeoutMs, remainingMs),
     });
-    if (remaining() <= 0) throw new ACTError("timeout", "GET", path);
+    checkTime();
     if (!operation || typeof operation.is_completed !== "boolean" || !nonemptyString(operation.status)) {
-      throw new ACTError("response", "GET", path);
+      throw fail("response");
     }
     if (operation.is_completed) return operation;
-    const nextPoll = performance.now() + pollIntervalMs;
-    while (performance.now() < nextPoll) {
-      if (remaining() <= 0) throw new ACTError("timeout", "GET", path);
-      try {
-        await delay(Math.max(1, Math.min(nextPoll - performance.now(), remaining(), 2_147_483_647)), undefined, {
-          ...(options.signal ? { signal: options.signal } : {}),
-        });
-      } catch {
-        throw new ACTError("aborted", "GET", path);
-      }
+    try {
+      await pausePoll(budget, options.signal, checkTime);
+    } catch (error) {
+      throw error instanceof ACTError ? error : fail("aborted");
     }
   }
 }

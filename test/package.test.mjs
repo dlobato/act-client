@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { access, copyFile, cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -111,3 +111,12 @@ for (const source of ["archive", "Git"]) {
     }
   });
 }
+
+// checks.yml lists the steps of `npm run check` one by one so CI names the failing check.
+test("the CI workflow runs every step of npm run check, in order", async () => {
+  const root = new URL("../", import.meta.url);
+  const { scripts } = JSON.parse(await readFile(new URL("package.json", root), "utf8"));
+  const workflow = await readFile(new URL(".github/workflows/checks.yml", root), "utf8");
+  const ciSteps = [...workflow.matchAll(/^\s+(?:- )?run: (npm (?:run [\w:]+|test))\s*$/gmu)].map((match) => match[1]);
+  assert.deepEqual(ciSteps, scripts.check.split(" && "));
+});
