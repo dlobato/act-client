@@ -20,6 +20,29 @@ test("tenant origins receive the REST prefix exactly once", async () => {
   }
 });
 
+test("plain HTTP is accepted only for loopback tenants", async () => {
+  for (const [baseUrl, expected] of [
+    ["http://localhost:8443", "http://localhost:8443"],
+    ["HTTP://LOCALHOST", "http://localhost"],
+    ["http://127.0.0.1:8080/", "http://127.0.0.1:8080"],
+    ["http://[::1]:8443", "http://[::1]:8443"],
+    ["localhost:8443", "https://localhost:8443"],
+  ]) {
+    const { client, calls } = recordingClient([json({ token })], { baseUrl });
+    await client.connect();
+    assert.equal(calls[0].url.href, `${expected}/rest/v1/auth/login`);
+  }
+  for (const baseUrl of [
+    "http://act.example.test",
+    "http://127.0.0.2",
+    "http://localhost.example.test",
+    "http://10.0.0.1",
+    "http://user:password@localhost",
+  ]) {
+    assert.throws(() => new ACTClient({ baseUrl, apiKey }), TypeError);
+  }
+});
+
 test("unsafe tenant URLs fail without disclosing their values", () => {
   for (const baseUrl of [
     "",

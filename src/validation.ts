@@ -19,8 +19,14 @@ export function resourcePath(resource: string, id: string): string {
   return `/${resource}/${encodeURIComponent(id)}`;
 }
 
+// Plain HTTP stays on this machine, so it is allowed only for local development servers.
+const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 export function tenantUrl(value: string): string {
-  const invalid = () => new TypeError("The tenant must be an HTTPS origin without credentials, a query, or a fragment");
+  const invalid = () =>
+    new TypeError(
+      "The tenant must be an HTTPS origin, or an HTTP loopback origin, without credentials, a query, or a fragment",
+    );
   if (!nonemptyString(value)) throw invalid();
   const input = value.trim();
   if (/[\s\\@?#]/u.test(input)) throw invalid();
@@ -33,7 +39,8 @@ export function tenantUrl(value: string): string {
   }
   // Inspect the original path because URL normalizes dot segments.
   const pathStart = candidate.indexOf("/", candidate.indexOf("://") + 3);
-  if (url.protocol !== "https:" || (pathStart !== -1 && candidate.slice(pathStart) !== "/")) {
+  const secure = url.protocol === "https:" || (url.protocol === "http:" && loopbackHosts.has(url.hostname));
+  if (!secure || (pathStart !== -1 && candidate.slice(pathStart) !== "/")) {
     throw invalid();
   }
   return `${url.origin}/rest/v1`;

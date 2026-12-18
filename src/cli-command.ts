@@ -279,7 +279,10 @@ export async function runCLI(args: string[], options: CLIOptions = {}): Promise<
     try {
       client = new ACTClient({ ...connection, ...(options.fetch ? { fetch: options.fetch } : {}) });
     } catch {
-      throw new CLIError("ACT_URL must be an HTTPS origin without credentials, a query, or a path.", 2);
+      throw new CLIError(
+        "ACT_URL must be an HTTPS origin, or an HTTP loopback origin, without credentials, a query, or a path.",
+        2,
+      );
     }
     if (mutation && !flags.yes) {
       const target =
