@@ -216,7 +216,8 @@ Live lab changes require separate authorization and a disposable lab.
 Supply the tenant origin and an API key from your application credential store.
 The library keeps credentials in memory and does not load `.env` files.
 It accepts a hostname or HTTPS origin and adds `/rest/v1`.
-It rejects HTTP, embedded credentials, query strings, fragments, and paths below the origin.
+It also accepts HTTP for `localhost`, `127.0.0.1`, and `[::1]`, so local mock servers need no certificates.
+It rejects HTTP for other hosts, embedded credentials, query strings, fragments, and paths below the origin.
 
 ```ts
 import { ACTClient, type RequestOptions } from "@dlobato/act-client";

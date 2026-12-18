@@ -52,7 +52,7 @@ The client MUST send authenticated logout to `POST /rest/v1/auth/logout` and cle
 
 ### Requirement: Credential protection
 
-The client MUST use HTTPS with certificate validation, reject tenant URLs with embedded credentials, and avoid redirects.
+The client MUST use HTTPS with certificate validation except for loopback development tenants, reject tenant URLs with embedded credentials, and avoid redirects.
 It MUST exclude API keys, tokens, and response contents from automatic error output and serialization of client state.
 Explicit HTTP validation diagnostics MUST follow the bounded diagnostic contract and MUST NOT retain raw response bodies.
 
@@ -71,6 +71,21 @@ Explicit HTTP validation diagnostics MUST follow the bounded diagnostic contract
 - WHEN a caller explicitly reads HTTP validation diagnostics whose selected messages contain sensitive values
 - THEN `String(error)`, `error.stack`, `JSON.stringify(error)`, and default inspection exclude those values
 - AND the client does not log diagnostic contents or attach the raw body as a cause
+
+### Requirement: Loopback development tenants
+
+The client MAY use plain HTTP only when the tenant host is exactly `localhost`, `127.0.0.1`, or `[::1]`.
+It MUST reject plain HTTP for every other host and MUST use HTTPS for a tenant without a scheme.
+
+#### Scenario: Local development server
+
+- WHEN the caller supplies `http://localhost:8443`
+- THEN the client sends requests to `http://localhost:8443/rest/v1`
+
+#### Scenario: Remote plain HTTP tenant
+
+- WHEN the caller supplies `http://act.example.test`
+- THEN the client rejects the tenant before sending a request
 
 ### Requirement: Bounded and cancellable requests
 
