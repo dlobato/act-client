@@ -7,6 +7,11 @@ import type {
 } from "./types.js";
 import { isRecord, nonemptyString } from "./validation.js";
 
+/** The code, followed by the HTTP status when there is one, as failure messages show them. */
+export function failureDetail(code: string, status?: number): string {
+  return status === undefined ? code : `${code} ${status}`;
+}
+
 export class LabLifecycleError extends Error {
   constructor(
     public readonly code: LabLifecycleErrorCode,
@@ -33,7 +38,7 @@ export class ACTError extends Error {
     public readonly status?: number,
     validationIssues?: unknown,
   ) {
-    super(`${method} ${path} failed (${code}${status === undefined ? "" : ` ${status}`})`);
+    super(`${method} ${path} failed (${failureDetail(code, status)})`);
     this.name = "ACTError";
     if (code === "http" && status === 422 && Array.isArray(validationIssues)) {
       const issues: ACTValidationIssue[] = [];

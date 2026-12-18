@@ -5,7 +5,7 @@ import type { Readable, Writable } from "node:stream";
 import { parseEnv } from "node:util";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 import { ACTClient } from "./client.js";
-import { ACTError } from "./errors.js";
+import { ACTError, failureDetail } from "./errors.js";
 import { LAB_STATES } from "./lab-policy.js";
 import type { ACTRecord } from "./types.js";
 import { isRecord } from "./validation.js";
@@ -129,7 +129,7 @@ async function confirmAction(
 function diagnostic(error: unknown): string {
   if (error instanceof CLIError) return error.message;
   if (error instanceof ACTError) {
-    return `ACT request failed (${error.code}${error.status === undefined ? "" : ` ${error.status}`}).`;
+    return `ACT request failed (${failureDetail(error.code, error.status)}).`;
   }
   return "The command failed. No automatic retry was attempted.";
 }
