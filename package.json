@@ -61,7 +61,7 @@
     "lint-staged": "17.7.0",
     "prettier": "3.10.1",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.74.0"
+    "typescript-eslint": "8.77.0"
   },
   "dependencies": {
     "commander": "15.1.0"
