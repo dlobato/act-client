@@ -52,7 +52,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@fission-ai/openspec": "2.2.0",
+    "@fission-ai/openspec": "2.4.2",
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
     "eslint-plugin-sonarjs": "4.2.3",
