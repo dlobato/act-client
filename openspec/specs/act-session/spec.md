@@ -122,6 +122,7 @@ Generated HTTP errors MUST identify the method, API path, and status.
 
 List requests MUST use `pageSize` and `offset`, preserve filters, and collect entries from `result`.
 The client MUST stop on an empty result or a reached `total` and reject invalid pagination metadata.
+When a nonempty page omits `pageSize`, the next offset MUST advance by the number of returned records.
 It MUST use the filtered `total`, rather than `resource_total`, to determine completion.
 
 #### Scenario: Server changes the page size
@@ -138,6 +139,11 @@ It MUST use the filtered `total`, rather than `resource_total`, to determine com
 
 - WHEN ACT returns three matching records across pages with `total: 3` and `resource_total: 100`
 - THEN the client returns those three records and stops at the filtered total
+
+#### Scenario: A short page omits its size
+
+- WHEN the client requests 200 records and ACT returns 100 with `total: 250` and no `pageSize`
+- THEN the next request uses offset 100 and the client returns all 250 records
 
 ### Requirement: No automatic mutation retries
 
