@@ -12,8 +12,13 @@ export function integerAtLeast(value: unknown, minimum: number): value is number
   return typeof value === "number" && Number.isSafeInteger(value) && value >= minimum;
 }
 
+/** Dot segments are refused because URL parsing would resolve them to another path. */
+export function isResourceId(value: unknown): value is string {
+  return nonemptyString(value) && value !== "." && value !== "..";
+}
+
 export function resourcePath(resource: string, id: string): string {
-  if (!nonemptyString(id) || id === "." || id === "..") {
+  if (!isResourceId(id)) {
     throw new TypeError("A nonempty resource ID other than a path dot segment is required");
   }
   return `/${resource}/${encodeURIComponent(id)}`;

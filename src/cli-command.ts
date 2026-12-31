@@ -8,7 +8,7 @@ import { ACTClient } from "./client.js";
 import { ACTError, failureDetail } from "./errors.js";
 import { LAB_STATES } from "./lab-policy.js";
 import type { ACTRecord, RequestOptions } from "./types.js";
-import { isRecord, nonemptyString } from "./validation.js";
+import { isRecord, isResourceId, nonemptyString } from "./validation.js";
 import { type Field, labFields, operationFields, render, select, terminal, topologyFields } from "./cli-output.js";
 
 interface CLIOptions {
@@ -72,8 +72,8 @@ function nonempty(value: string): string {
 }
 
 function resourceId(value: string): string {
-  if (value === "." || value === "..") throw new InvalidArgumentError("A resource ID cannot be a dot segment.");
-  return nonempty(value);
+  if (!isResourceId(value)) throw new InvalidArgumentError("Use a nonempty resource ID other than a dot segment.");
+  return value;
 }
 
 function stateValue(value: string): number {
@@ -179,8 +179,7 @@ async function waitForOperation({ client, id, flags, warn, options }: CommandCon
     ...defined({ waitTimeoutMs: flags.timeout, pollIntervalMs: flags.interval }),
   });
   const result: ACTRecord = select(operation, operationFields);
-  if (isRecord(operation.result) && typeof operation.result.id === "string" && operation.result.id.trim())
-    result.result_id = operation.result.id;
+  if (isRecord(operation.result) && nonemptyString(operation.result.id)) result.result_id = operation.result.id;
   if (
     operation.is_completed !== true ||
     typeof operation.status !== "string" ||

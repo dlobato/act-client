@@ -11,7 +11,7 @@ import type {
   LabOperationReceipt,
   RequestOptions,
 } from "./types.js";
-import { nonemptyString, resourcePath } from "./validation.js";
+import { isResourceId, nonemptyString, resourcePath } from "./validation.js";
 
 interface LabWorkflowSession {
   connection: AbortController;
@@ -41,7 +41,7 @@ function recoveryAction(state: unknown): RecoveryAction | undefined {
 
 function operationIdOf(receipt: ACTRecord): string | undefined {
   const { id } = receipt;
-  return nonemptyString(id) && id !== "." && id !== ".." ? id : undefined;
+  return isResourceId(id) ? id : undefined;
 }
 
 function selectReceipt(receipt: ACTRecord): LabOperationReceipt {
