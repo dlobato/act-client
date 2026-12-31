@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
@@ -532,4 +534,34 @@ test("CLI device reads select all groups without authorization or nested credent
     assert.equal(bad.status, 1);
     assert.equal(bad.out, "");
   }
+});
+
+test("CLI finishes and logs out when the output reader closes early", async (t) => {
+  const paths = [];
+  let child;
+  const server = createServer(async (request, response) => {
+    paths.push(request.url);
+    if (request.url.endsWith("/deploy")) {
+      child.stdout.destroy();
+      await once(child.stdout, "close");
+    }
+    response.end(JSON.stringify(request.url.endsWith("/login") ? { token } : receipt));
+  });
+  t.after(() => server.close());
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL("../dist/cli.js", import.meta.url)), "labs", "deploy", "lab-one", "--yes"],
+    {
+      cwd: await directory(t),
+      env: { ACT_URL: `http://127.0.0.1:${server.address().port}`, ACT_API_KEY: apiKey },
+      timeout: 5000,
+    },
+  );
+  let err = "";
+  child.stderr.on("data", (chunk) => (err += chunk));
+  const [status] = await once(child, "close");
+  assert.equal(err, "");
+  assert.equal(status, 0);
+  assert.deepEqual(paths, ["/rest/v1/auth/login", "/rest/v1/labs/lab-one/deploy", "/rest/v1/auth/logout"]);
 });

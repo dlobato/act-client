@@ -45,6 +45,21 @@ test("filtered total stops pagination without using resource_total", async () =>
   );
 });
 
+test("short pages without a reported size never skip records", async () => {
+  const records = Array.from({ length: 250 }, (_, id) => ({ id: String(id) }));
+  const page = ({ url }) => {
+    const offset = Number(url.searchParams.get("offset"));
+    return json({ result: records.slice(offset, offset + 100), total: 250 });
+  };
+  const { client, calls } = recordingClient([json({ token }), page, page, page]);
+  await client.connect();
+  assert.deepEqual(await client.listLabs(), records);
+  assert.deepEqual(
+    calls.slice(1).map((call) => call.url.searchParams.get("offset")),
+    ["0", "100", "200"],
+  );
+});
+
 test("missing totals continue through short pages until an empty result", async () => {
   const { client, calls } = recordingClient([
     json({ token }),

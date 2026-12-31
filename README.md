@@ -199,6 +199,7 @@ Selected fields can still contain sensitive text that a user supplies.
 Review output before sharing it.
 
 The CLI attempts logout after every successful login when a command finishes or fails normally.
+If the output reader closes early, as `head` can, the command still finishes, logs out, and keeps its normal exit status.
 If logout fails after a mutation, the receipt remains visible and the command exits with status one.
 Inspect the receipt or lab before retrying an action with an unknown outcome.
 
@@ -642,6 +643,7 @@ They collect matching records from the requested offset onward.
 List parameters support `pageSize` and `offset`, with defaults of 200 and zero.
 Those values must be safe integers, which JavaScript represents exactly.
 The page size must be positive, and the offset must be nonnegative.
+If a response omits `pageSize`, the next offset advances by the number of returned records.
 The client uses the filtered `total` and ignores `resource_total` when deciding whether to request another page.
 
 Invalid input raises `TypeError` before the request.

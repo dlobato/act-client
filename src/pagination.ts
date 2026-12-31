@@ -52,7 +52,8 @@ function filterQuery(filters: ACTRecord): URLSearchParams {
 /** The page's records, size, and total, or undefined when the page is malformed or not the one requested. */
 function checkPage(page: ACTRecord | undefined, pageSize: number, offset: number): Page | undefined {
   if (!page || !Array.isArray(page.result) || !page.result.every(isRecord)) return undefined;
-  const size = page.pageSize === undefined ? pageSize : page.pageSize;
+  // Without a reported size, only the returned count shows how far this page reached.
+  const size = page.pageSize === undefined ? page.result.length || pageSize : page.pageSize;
   const { total } = page;
   if (
     !integerAtLeast(size, 1) ||
