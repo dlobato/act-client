@@ -1,5 +1,27 @@
 # Changelog
 
+## [Unreleased]
+
+### Breaking changes
+
+- The CLI refuses to combine `ACT_API_KEY` from the environment with `ACT_URL` from the default `.env`, and exits with status two before any request.
+  Otherwise, a `.env` in an untrusted directory could send your key to another server.
+  If you export only the key, also export `ACT_URL` or pass `--env-file .env`.
+
+### Added
+
+- Topology content updates through `updateTopology` and `UpdateTopologyRequest`.
+- Topology validation errors through `getTopologyValidationFailure` and `TopologyValidationFailure`.
+- HTTP 422 details through `ACTError.validationIssues` and `ACTValidationIssue`. Automatic error output still excludes them.
+- Plain HTTP tenants on `localhost`, `127.0.0.1`, and `[::1]` for local development. Other hosts still require HTTPS.
+- Installation from GitHub `main` without an npm release.
+
+### Fixed
+
+- Lists no longer skip records when a response omits `pageSize` and returns fewer records than requested.
+- The CLI no longer crashes when the reader of its output closes early, as `head` can. It logs out and keeps its normal exit status.
+- Ctrl-C now cancels the active CLI request, wait, or prompt and logs out before the command ends. An interrupted mutation can still complete in ACT.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added
@@ -39,5 +61,6 @@ The library returns completed operations with their final status, including fail
 The `operations wait` command exits zero only for a completed operation with status `Completed`, without case sensitivity.
 Existing mutation commands still return immediately.
 
+[unreleased]: https://github.com/dlobato/act-client/compare/v0.3.0...HEAD
 [0.3.0]: https://github.com/dlobato/act-client/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/dlobato/act-client/compare/v0.1.2...v0.2.0
