@@ -203,6 +203,8 @@ Review output before sharing it.
 
 The CLI attempts logout after every successful login when a command finishes or fails normally.
 If the output reader closes early, as `head` can, the command still finishes, logs out, and keeps its normal exit status.
+Ctrl-C cancels the active request, wait, or prompt, logs out, and then ends the command. Press it again to end immediately.
+An interrupted mutation can still complete in ACT.
 If logout fails after a mutation, the receipt remains visible and the command exits with status one.
 Inspect the receipt or lab before retrying an action with an unknown outcome.
 

@@ -7,7 +7,7 @@ import { Command, CommanderError, InvalidArgumentError, Option } from "commander
 import { ACTClient } from "./client.js";
 import { ACTError, failureDetail } from "./errors.js";
 import { LAB_STATES } from "./lab-policy.js";
-import type { ACTRecord } from "./types.js";
+import type { ACTRecord, RequestOptions } from "./types.js";
 import { isRecord, nonemptyString } from "./validation.js";
 import { type Field, labFields, operationFields, render, select, terminal, topologyFields } from "./cli-output.js";
 
@@ -18,6 +18,8 @@ interface CLIOptions {
   input?: Readable & { isTTY?: boolean };
   stdout?: Writable;
   stderr?: Writable & { isTTY?: boolean };
+  /** Cancels the active request, wait, or prompt. Logout still runs. */
+  signal?: AbortSignal;
 }
 
 interface Flags {
@@ -108,14 +110,10 @@ async function credentials(
   return { baseUrl, apiKey };
 }
 
-async function confirmAction(
-  prompt: string,
-  input: Readable & { isTTY?: boolean },
-  stderr: Writable & { isTTY?: boolean },
-): Promise<void> {
+async function confirmAction(prompt: string, { input, stderr, signal }: Required<CLIOptions>): Promise<void> {
   if (!input.isTTY || !stderr.isTTY)
     throw new CLIError("An interactive terminal is required. Use --yes to authorize this action.", 2);
-  const lines = createInterface({ input, terminal: false });
+  const lines = createInterface({ input, terminal: false, signal });
   try {
     stderr.write(`${prompt} [y/N] `);
     for await (const answer of lines) {
@@ -144,6 +142,8 @@ interface CommandContext {
   flags: Flags;
   owner: string | undefined;
   topologyFile: ACTRecord | undefined;
+  /** Passed to every ACT call so an interrupt can cancel it. */
+  options: RequestOptions;
   /** Reports a failure on stderr and makes the command exit 1 after it prints its result. */
   warn: (message: string) => void;
 }
@@ -173,11 +173,11 @@ function labChange(action: string, run: CommandHandler["run"]): CommandHandler {
   return { fields: labChangeFields, prompt: ({ id }) => `${action} lab ${terminal(id)}?`, run };
 }
 
-async function waitForOperation({ client, id, flags, warn }: CommandContext): Promise<ACTRecord> {
-  const operation = await client.waitForOperation(
-    id,
-    defined({ waitTimeoutMs: flags.timeout, pollIntervalMs: flags.interval }),
-  );
+async function waitForOperation({ client, id, flags, warn, options }: CommandContext): Promise<ACTRecord> {
+  const operation = await client.waitForOperation(id, {
+    ...options,
+    ...defined({ waitTimeoutMs: flags.timeout, pollIntervalMs: flags.interval }),
+  });
   const result: ACTRecord = select(operation, operationFields);
   if (isRecord(operation.result) && typeof operation.result.id === "string" && operation.result.id.trim())
     result.result_id = operation.result.id;
@@ -195,52 +195,60 @@ async function waitForOperation({ client, id, flags, warn }: CommandContext): Pr
 const handlers: Record<string, CommandHandler> = {
   "labs list": {
     fields: ["id", "name", "state"],
-    run: ({ client, flags, owner }) => client.listLabs(defined({ name: flags.name, user: owner, state: flags.state })),
+    run: ({ client, flags, owner, options }) =>
+      client.listLabs(defined({ name: flags.name, user: owner, state: flags.state }), options),
   },
-  "labs show": { fields: labFields, run: ({ client, id }) => client.getLab(id) },
+  "labs show": { fields: labFields, run: ({ client, id, options }) => client.getLab(id, options) },
   "labs devices": {
     fields: ["hostname", "internal_ip"],
-    run: async ({ client, id }) => devices(await client.getLab(id)),
+    run: async ({ client, id, options }) => devices(await client.getLab(id, options)),
   },
   "labs create": {
     fields: labChangeFields,
     prompt: ({ flags }) => `create lab ${terminal(flags.name!)} from ${terminal(flags.topology!)}?`,
-    run: ({ client, flags }) =>
-      client.createLab({
-        name: flags.name!,
-        topology_definition: flags.topology!,
-        ...defined({ description: flags.description }),
-      }),
+    run: ({ client, flags, options }) =>
+      client.createLab(
+        {
+          name: flags.name!,
+          topology_definition: flags.topology!,
+          ...defined({ description: flags.description }),
+        },
+        options,
+      ),
   },
-  "labs update": labChange("update", ({ client, id, flags }) =>
-    client.updateLab(id, defined({ name: flags.name, description: flags.description })),
+  "labs update": labChange("update", ({ client, id, flags, options }) =>
+    client.updateLab(id, defined({ name: flags.name, description: flags.description }), options),
   ),
-  "labs delete": labChange("delete", ({ client, id }) => client.deleteLab(id)),
-  "labs deploy": labChange("deploy", ({ client, id }) => client.deployLab(id)),
-  "labs undeploy": labChange("undeploy", ({ client, id }) => client.undeployLab(id)),
-  "labs start": labChange("start", ({ client, id }) => client.startLab(id)),
-  "labs stop": labChange("stop", ({ client, id }) => client.stopLab(id)),
+  "labs delete": labChange("delete", ({ client, id, options }) => client.deleteLab(id, options)),
+  "labs deploy": labChange("deploy", ({ client, id, options }) => client.deployLab(id, options)),
+  "labs undeploy": labChange("undeploy", ({ client, id, options }) => client.undeployLab(id, options)),
+  "labs start": labChange("start", ({ client, id, options }) => client.startLab(id, options)),
+  "labs stop": labChange("stop", ({ client, id, options }) => client.stopLab(id, options)),
   "topologies list": {
     fields: ["id", "name", "topology_pathname", "device_count"],
-    run: ({ client, flags, owner }) => client.listTopologies(defined({ name: flags.name, created_by: owner })),
+    run: ({ client, flags, owner, options }) =>
+      client.listTopologies(defined({ name: flags.name, created_by: owner }), options),
   },
-  "topologies show": { fields: topologyFields, run: ({ client, id }) => client.getTopology(id) },
+  "topologies show": { fields: topologyFields, run: ({ client, id, options }) => client.getTopology(id, options) },
   "topologies create": {
     fields: topologyChangeFields,
     prompt: ({ flags }) => `create topology ${terminal(flags.name!)} from ${terminal(flags.file!)}?`,
-    run: ({ client, flags, topologyFile }) =>
-      client.createTopology({
-        name: flags.name!,
-        file: topologyFile!,
-        ...defined({ description: flags.description }),
-      }),
+    run: ({ client, flags, topologyFile, options }) =>
+      client.createTopology(
+        {
+          name: flags.name!,
+          file: topologyFile!,
+          ...defined({ description: flags.description }),
+        },
+        options,
+      ),
   },
   "topologies delete": {
     fields: topologyChangeFields,
     prompt: ({ id }) => `delete topology ${terminal(id)}?`,
-    run: ({ client, id }) => client.deleteTopology(id),
+    run: ({ client, id, options }) => client.deleteTopology(id, options),
   },
-  "operations show": { fields: operationFields, run: ({ client, id }) => client.getOperation(id) },
+  "operations show": { fields: operationFields, run: ({ client, id, options }) => client.getOperation(id, options) },
   "operations wait": { fields: [...operationFields, "result_id"], run: waitForOperation },
 };
 
@@ -254,9 +262,9 @@ async function readTopologyFile(cwd: string, file: string): Promise<ACTRecord> {
   }
 }
 
-function createClient(connection: { baseUrl: string; apiKey: string }, fetch?: typeof globalThis.fetch): ACTClient {
+function createClient(connection: { baseUrl: string; apiKey: string }, fetch: typeof globalThis.fetch): ACTClient {
   try {
-    return new ACTClient({ ...connection, ...(fetch ? { fetch } : {}) });
+    return new ACTClient({ ...connection, fetch });
   } catch {
     throw new CLIError(
       "ACT_URL must be an HTTPS origin, or an HTTP loopback origin, without credentials, a query, or a path.",
@@ -265,18 +273,9 @@ function createClient(connection: { baseUrl: string; apiKey: string }, fetch?: t
   }
 }
 
-interface CLIStreams {
-  cwd: string;
-  env: NodeJS.ProcessEnv;
-  fetch: typeof globalThis.fetch | undefined;
-  input: Readable & { isTTY?: boolean };
-  stdout: Writable;
-  stderr: Writable & { isTTY?: boolean };
-}
-
 /** Runs one subcommand and returns its exit status. */
-async function execute(command: Command, io: CLIStreams): Promise<number> {
-  const { cwd, env, input, stdout, stderr } = io;
+async function execute(command: Command, io: Required<CLIOptions>): Promise<number> {
+  const { cwd, env, stdout, stderr, signal } = io;
   let status = 0;
   const key = `${command.parent!.name()} ${command.name()}`;
   const handler = handlers[key]!;
@@ -287,8 +286,8 @@ async function execute(command: Command, io: CLIStreams): Promise<number> {
   }
   const topologyFile = key === "topologies create" ? await readTopologyFile(cwd, flags.file!) : undefined;
   const client = createClient(await credentials(flags, cwd, env), io.fetch);
-  if (handler.prompt && !flags.yes) await confirmAction(handler.prompt({ flags, id }), input, stderr);
-  const session = await client.connect();
+  if (handler.prompt && !flags.yes) await confirmAction(handler.prompt({ flags, id }), io);
+  const session = await client.connect({ signal });
   try {
     const owner = flags.all ? undefined : session.user_name;
     if (command.name() === "list" && !flags.all && !owner) {
@@ -298,7 +297,7 @@ async function execute(command: Command, io: CLIStreams): Promise<number> {
       stderr.write(`${message}\n`);
       status = 1;
     };
-    const result = await handler.run({ client, id, flags, owner, topologyFile, warn });
+    const result = await handler.run({ client, id, flags, owner, topologyFile, warn, options: { signal } });
     render(result, handler.fields, flags.json ?? false, stdout);
   } finally {
     try {
@@ -382,14 +381,17 @@ function addOperationCommands(program: Command): Command {
 }
 
 export async function runCLI(args: string[], options: CLIOptions = {}): Promise<number> {
-  const {
-    cwd = process.cwd(),
-    env = process.env,
-    input = process.stdin,
-    stdout = process.stdout,
-    stderr = process.stderr,
-  } = options;
-  const io: CLIStreams = { cwd, env, input, stdout, stderr, fetch: options.fetch };
+  const io: Required<CLIOptions> = {
+    cwd: process.cwd(),
+    env: process.env,
+    fetch: globalThis.fetch,
+    input: process.stdin,
+    stdout: process.stdout,
+    stderr: process.stderr,
+    signal: new AbortController().signal,
+    ...options,
+  };
+  const { stdout, stderr } = io;
   let status = 0;
   const program = new Command()
     .name("act")

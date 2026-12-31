@@ -8,4 +8,9 @@ for (const stream of [process.stdout, process.stderr]) {
   });
 }
 
-process.exitCode = await runCLI(process.argv.slice(2));
+// `once` leaves a second Ctrl-C to end the process immediately.
+const interrupt = new AbortController();
+process.once("SIGINT", () => interrupt.abort());
+process.exitCode = await runCLI(process.argv.slice(2), { signal: interrupt.signal });
+// End by the signal itself so a calling shell sees the interruption and stops its own loop.
+if (interrupt.signal.aborted) process.kill(process.pid, "SIGINT");
