@@ -61,7 +61,7 @@ A missing explicit file or an unreadable selected file MUST fail before ACT requ
 ### Requirement: Credential precedence and isolation
 
 The CLI MUST resolve `ACT_URL` and `ACT_API_KEY` independently from existing environment variables before file values.
-Only unset variables MUST fall back to file values.
+Only unset variables MUST fall back to file values, subject to the environment key destination.
 Empty or whitespace-only required values MUST fail without printing their contents.
 The CLI MUST NOT accept an API key as a command argument or persist credentials or session tokens.
 Library imports MUST NOT load environment files.
@@ -266,3 +266,18 @@ Topology mutations MUST send each action at most once.
 
 - WHEN a script requests device addresses for an exact lab ID
 - THEN the CLI performs the read without requiring `--yes` or a terminal
+
+### Requirement: Environment key destination
+
+The CLI MUST NOT combine `ACT_API_KEY` from the environment with `ACT_URL` from the default `.env`.
+It MUST fail before ACT requests instead.
+
+#### Scenario: Default file cannot redirect an environment key
+
+- WHEN only `ACT_API_KEY` exists in the environment and the default `.env` supplies `ACT_URL`
+- THEN the CLI exits with status two without sending a request or printing either value
+
+#### Scenario: Explicit file supplies the URL for an environment key
+
+- WHEN only `ACT_API_KEY` exists in the environment and the user selects a file with `ACT_URL` through `--env-file`
+- THEN the CLI uses the environment key with the file URL

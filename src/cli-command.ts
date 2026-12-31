@@ -8,7 +8,7 @@ import { ACTClient } from "./client.js";
 import { ACTError, failureDetail } from "./errors.js";
 import { LAB_STATES } from "./lab-policy.js";
 import type { ACTRecord } from "./types.js";
-import { isRecord } from "./validation.js";
+import { isRecord, nonemptyString } from "./validation.js";
 import { type Field, labFields, operationFields, render, select, terminal, topologyFields } from "./cli-output.js";
 
 interface CLIOptions {
@@ -49,13 +49,7 @@ function devices(lab: ACTRecord | undefined): ACTRecord[] {
   for (const group of Object.values(lab.devices)) {
     if (!Array.isArray(group)) throw new CLIError("ACT did not return usable device addresses.", 1);
     for (const device of group) {
-      if (
-        !isRecord(device) ||
-        typeof device.hostname !== "string" ||
-        !device.hostname.trim() ||
-        typeof device.internal_ip !== "string" ||
-        !device.internal_ip.trim()
-      ) {
+      if (!isRecord(device) || !nonemptyString(device.hostname) || !nonemptyString(device.internal_ip)) {
         throw new CLIError("ACT did not return usable device addresses.", 1);
       }
       rows.push({ hostname: device.hostname, internal_ip: device.internal_ip });
@@ -101,8 +95,16 @@ async function credentials(
   }
   const baseUrl = env.ACT_URL ?? file.ACT_URL;
   const apiKey = env.ACT_API_KEY ?? file.ACT_API_KEY;
-  if (!baseUrl?.trim()) throw new CLIError("Set ACT_URL in the environment or selected environment file.", 2);
-  if (!apiKey?.trim()) throw new CLIError("Set ACT_API_KEY in the environment or selected environment file.", 2);
+  if (!nonemptyString(baseUrl)) throw new CLIError("Set ACT_URL in the environment or selected environment file.", 2);
+  if (!nonemptyString(apiKey))
+    throw new CLIError("Set ACT_API_KEY in the environment or selected environment file.", 2);
+  // Otherwise a `.env` in an untrusted directory could send the user's exported key to its own server.
+  if (flags.envFile === undefined && env.ACT_URL === undefined && env.ACT_API_KEY !== undefined) {
+    throw new CLIError(
+      "ACT_API_KEY is set in the environment, but ACT_URL comes from .env. Set ACT_URL in the environment, or select the file with --env-file.",
+      2,
+    );
+  }
   return { baseUrl, apiKey };
 }
 
