@@ -25,7 +25,7 @@ async function directory(t) {
 async function run(
   t,
   args,
-  { env = environment, files = {}, responses = [], tty = false, answer = "yes", unreadable = false } = {},
+  { env = environment, files = {}, responses = [], tty = false, answer = "yes", unreadable = false, signal } = {},
 ) {
   const cwd = await directory(t);
   for (const [name, content] of Object.entries(files)) await writeFile(join(cwd, name), content, { mode: 0o600 });
@@ -48,7 +48,7 @@ async function run(
       err += chunk.toString();
       if (chunk.toString().includes("[y/N]")) {
         assert.equal(calls.length, 0, "Confirmation must precede every API request");
-        setImmediate(() => input.end(answer === null ? "" : answer + "\n"));
+        setImmediate(() => (typeof answer === "function" ? answer() : input.end(answer === null ? "" : answer + "\n")));
       }
       callback();
     },
@@ -60,6 +60,7 @@ async function run(
     input,
     stdout,
     stderr,
+    ...(signal && { signal }),
     fetch: async (url, init) => {
       const call = { url: new URL(url), ...init };
       calls.push(call);
@@ -582,4 +583,69 @@ test("CLI finishes and logs out when the output reader closes early", async (t) 
   assert.equal(err, "");
   assert.equal(status, 0);
   assert.deepEqual(paths, ["/rest/v1/auth/login", "/rest/v1/labs/lab-one/deploy", "/rest/v1/auth/logout"]);
+});
+
+test("CLI interruption cancels every command and still logs out", async (t) => {
+  const files = { "topology.json": "{}" };
+  for (const args of [
+    ["labs", "list"],
+    ["labs", "show", "one"],
+    ["labs", "devices", "one"],
+    ["labs", "create", "--name", "lab", "--topology", "campus.yaml", "--yes"],
+    ["labs", "update", "one", "--name", "lab", "--yes"],
+    ...["delete", "deploy", "undeploy", "start", "stop"].map((action) => ["labs", action, "one", "--yes"]),
+    ["topologies", "list"],
+    ["topologies", "show", "one"],
+    ["topologies", "create", "--name", "campus", "--file", "topology.json", "--yes"],
+    ["topologies", "delete", "one", "--yes"],
+    ["operations", "show", "one"],
+    ["operations", "wait", "one"],
+  ]) {
+    const controller = new AbortController();
+    const hang = () => {
+      controller.abort();
+      return new Promise(() => {});
+    };
+    const responses = [login(), hang, json({})];
+    const result = await run(t, args, { files, responses, signal: controller.signal });
+    assert.equal(result.status, 1, args.join(" "));
+    assert.equal(result.out, "");
+    assert.match(result.err, /aborted/u);
+    assert.equal(result.calls[2].url.pathname, "/rest/v1/auth/logout");
+  }
+});
+
+test("CLI interruption at a confirmation prompt sends no request", async (t) => {
+  const controller = new AbortController();
+  const result = await run(t, ["labs", "delete", "one"], {
+    tty: true,
+    answer: () => controller.abort(),
+    signal: controller.signal,
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.calls.length, 0);
+});
+
+test("Ctrl-C during an operation wait logs out and ends by the signal", async (t) => {
+  const paths = [];
+  let child;
+  const server = createServer((request, response) => {
+    paths.push(request.url);
+    response.end(JSON.stringify(request.url.endsWith("/login") ? { token } : receipt));
+    if (request.url.endsWith("/operations/one")) response.once("close", () => child.kill("SIGINT"));
+  });
+  t.after(() => server.close());
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL("../dist/cli.js", import.meta.url)), "operations", "wait", "one"],
+    {
+      cwd: await directory(t),
+      env: { ACT_URL: `http://127.0.0.1:${server.address().port}`, ACT_API_KEY: apiKey },
+      timeout: 5000,
+    },
+  );
+  const [, signal] = await once(child, "close");
+  assert.equal(signal, "SIGINT");
+  assert.deepEqual(paths, ["/rest/v1/auth/login", "/rest/v1/operations/one", "/rest/v1/auth/logout"]);
 });
