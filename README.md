@@ -807,7 +807,8 @@ Run `npx --no-install openspec list` to list the changes.
 The [release workflow](.github/workflows/publish.yml) stages stable GitHub releases on npm.
 A staged version is a release candidate that requires approval before public installation.
 It skips prereleases and requires a tag of `v<version>` that matches `package.json` and `package-lock.json`.
-It runs `npm ci`, `npm run check`, and `npm pack --dry-run` before staging.
+Its `build` job runs `npm ci`, `npm run check`, and `npm pack` without access to the npm identity.
+Its `publish` job receives that identity and only stages the packed file, so development dependencies never run beside it.
 Draft releases and tag pushes alone do not stage a package.
 
 ### Initial npm setup
