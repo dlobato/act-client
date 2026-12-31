@@ -718,20 +718,24 @@ NODE_EXTRA_CA_CERTS=/absolute/path/act-ca.pem node your-app.mjs
 
 The library uses these modules:
 
-| File                    | Responsibility                                                       |
-| ----------------------- | -------------------------------------------------------------------- |
-| `src/index.ts`          | Export the public values and types.                                  |
-| `src/client.ts`         | Own private sessions and the public resource methods.                |
-| `src/types.ts`          | Define public request, response, and lifecycle types.                |
-| `src/errors.ts`         | Define the two public error classes.                                 |
-| `src/request.ts`        | Send HTTP requests and handle timeouts, cancellation, and responses. |
-| `src/pagination.ts`     | Read every matching page and retain filters.                         |
-| `src/operation-wait.ts` | Poll one operation within a total timeout.                           |
-| `src/lab-policy.ts`     | Define lab states and action eligibility.                            |
-| `src/lab-lifecycle.ts`  | Bring one constrained lab to Running.                                |
-| `src/validation.ts`     | Validate shared values, URLs, resource IDs, and durations.           |
-| `src/cli-command.ts`    | Define CLI commands, credentials, prompts, and selected output.      |
-| `src/cli.ts`            | Start the executable.                                                |
+| File                         | Responsibility                                                       |
+| ---------------------------- | -------------------------------------------------------------------- |
+| `src/index.ts`               | Export the public values and types.                                  |
+| `src/client.ts`              | Own private sessions and the public resource methods.                |
+| `src/types.ts`               | Define public request, response, and lifecycle types.                |
+| `src/errors.ts`              | Define the two public error classes.                                 |
+| `src/request.ts`             | Send HTTP requests and handle timeouts, cancellation, and responses. |
+| `src/http-validation.ts`     | Read bounded validation details from HTTP 422 responses.             |
+| `src/pagination.ts`          | Read every matching page and retain filters.                         |
+| `src/operation-wait.ts`      | Poll one operation within a total timeout.                           |
+| `src/polling.ts`             | Share the wait deadline and polling delay.                           |
+| `src/topology-validation.ts` | Recognize failed topology validation operations.                     |
+| `src/lab-policy.ts`          | Define lab states and action eligibility.                            |
+| `src/lab-lifecycle.ts`       | Bring one constrained lab to Running.                                |
+| `src/validation.ts`          | Validate shared values, URLs, resource IDs, and durations.           |
+| `src/cli-command.ts`         | Define CLI commands, credentials, and prompts.                       |
+| `src/cli-output.ts`          | Select and format the fields that the CLI prints.                    |
+| `src/cli.ts`                 | Start the executable and handle Ctrl-C and closed output pipes.      |
 
 Implementation modules import their dependencies directly rather than through `src/index.ts`.
 Consumers import the public package root, `@dlobato/act-client`.
