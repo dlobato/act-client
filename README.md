@@ -793,7 +793,7 @@ Both installations use the npm cache populated by `npm ci` and require no networ
 
 GitHub Actions runs `npm ci` and then each step of `npm run check` as a named step for pull requests to `main` and every push to `main`.
 A test keeps those steps in line with the `check` script.
-The workflow uses Node.js 22.12.0 and Node.js 24.
+The workflow uses Node.js 22.12.0, 24, and 26.
 It needs no ACT credentials or repository secrets.
 Requiring successful results before a merge needs separate GitHub branch protection rules.
 
