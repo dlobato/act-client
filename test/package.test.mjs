@@ -120,3 +120,12 @@ test("the CI workflow runs every step of npm run check, in order", async () => {
   const ciSteps = [...workflow.matchAll(/^\s+(?:- )?run: (npm (?:run [\w:]+|test))\s*$/gmu)].map((match) => match[1]);
   assert.deepEqual(ciSteps, scripts.check.split(" && "));
 });
+
+test("only the release job without dependencies or source code receives the npm identity", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8");
+  const [build, publish] = workflow.split("\n  publish:\n");
+  assert.match(build, /npm ci/u);
+  assert.doesNotMatch(build, /id-token/u);
+  assert.match(publish, /id-token: write/u);
+  assert.doesNotMatch(publish, /npm ci|npm run|actions\/checkout/u);
+});
