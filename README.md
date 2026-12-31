@@ -74,6 +74,9 @@ An unreadable selected file causes a failure.
 
 Existing environment variables take precedence over file values, independently for `ACT_URL` and `ACT_API_KEY`.
 Only unset variables use file values.
+The CLI refuses to combine `ACT_API_KEY` from the environment with `ACT_URL` from the default `.env`.
+Otherwise, a `.env` in an untrusted directory could send your key to another server.
+Set `ACT_URL` in the environment too, or select the file explicitly with `--env-file .env`.
 An empty or whitespace-only environment value causes a failure rather than selecting another credential from the file.
 Native Node.js parsing supports comments and quoted values without shell execution or variable expansion.
 The CLI uses only `ACT_URL` and `ACT_API_KEY` from the file and does not add them to `process.env`.

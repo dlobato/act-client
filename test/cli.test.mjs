@@ -207,8 +207,13 @@ test("CLI selects one explicit file and accepts global flags after the subcomman
 
 test("CLI applies environment precedence independently and rejects empty overrides", async (t) => {
   const files = { ".env": "ACT_URL=https://file.example.test\nACT_API_KEY=synthetic-file-key\n" };
-  for (const env of [{ ACT_URL: environment.ACT_URL }, { ACT_API_KEY: apiKey }, environment]) {
-    const result = await run(t, ["labs", "list", "--json"], { env, files, responses: replies({ result: [] }) });
+  for (const [env, ...flags] of [
+    [{ ACT_URL: environment.ACT_URL }],
+    [{ ACT_API_KEY: apiKey }, "--env-file", ".env"],
+    [environment],
+  ]) {
+    const args = [...flags, "labs", "list", "--json"];
+    const result = await run(t, args, { env, files, responses: replies({ result: [] }) });
     assert.equal(result.status, 0);
     assert.equal(result.calls[0].url.origin, env.ACT_URL ?? "https://file.example.test");
     assert.equal(JSON.parse(result.calls[0].body).api_key, env.ACT_API_KEY ?? "synthetic-file-key");
@@ -219,6 +224,19 @@ test("CLI applies environment precedence independently and rejects empty overrid
       assert.equal(result.status, 2);
       assert.match(result.err, new RegExp(variable, "u"));
     }
+  }
+});
+
+test("CLI never sends an environment key to a URL from the default environment file", async (t) => {
+  for (const file of [
+    "ACT_URL=https://file.example.test\n",
+    "ACT_URL=https://file.example.test\nACT_API_KEY=synthetic-file-key\n",
+  ]) {
+    const result = await run(t, ["labs", "list"], { env: { ACT_API_KEY: apiKey }, files: { ".env": file } });
+    assert.equal(result.status, 2);
+    assert.equal(result.calls.length, 0);
+    assert.match(result.err, /--env-file/u);
+    assert.doesNotMatch(result.out + result.err, /synthetic|file\.example/u);
   }
 });
 
