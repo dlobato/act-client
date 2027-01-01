@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0] - 2026-12-31
 
 ### Breaking changes
 
@@ -61,6 +61,6 @@ The library returns completed operations with their final status, including fail
 The `operations wait` command exits zero only for a completed operation with status `Completed`, without case sensitivity.
 Existing mutation commands still return immediately.
 
-[unreleased]: https://github.com/dlobato/act-client/compare/v0.3.0...HEAD
+[0.4.0]: https://github.com/dlobato/act-client/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/dlobato/act-client/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/dlobato/act-client/compare/v0.1.2...v0.2.0
